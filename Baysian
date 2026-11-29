@@ -5629,3 +5629,904 @@ grid_3x3 <- (p_1_1 | p_1_2 | p_1_3) /
 
 final_prior_plot <- top_row / grid_3x3 + plot_layout(heights = c(1, 2.6))
 print(final_prior_plot)
+
+
+
+############################################################################### shrinkage_panel
+##############################################################################
+
+
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(patchwork)
+
+# Convert mode (omega) and concentration (kappa) to Beta shape parameters (a, b)
+omega_to_ab <- function(omega, kappa) {
+  a <- omega * (kappa - 2) + 1
+  b <- (1 - omega) * (kappa - 2) + 1
+  list(a = a, b = b)
+}
+
+# Compute hierarchical MLE for theta_s given (omega, kappa) and data (z, N)
+# Objective: maximize prod_s [ theta_s^z_s * (1 - theta_s)^(N_s - z_s) * dbeta(theta_s, a, b) ]
+# Equivalently, minimize negative log-likelihood + negative log-prior
+fit_theta_mle <- function(z, N, omega, kappa) {
+  ab <- omega_to_ab(omega, kappa)
+  a <- ab$a
+  b <- ab$b
+  
+  sapply(seq_along(z), function(s) {
+    neg_log_obj <- function(theta) {
+      # Guard boundaries inside (0, 1) for numerical stability
+      eps <- 1e-12
+      th <- pmin(pmax(theta, eps), 1 - eps)
+      ll <- z[s] * log(th) + (N[s] - z[s]) * log(1 - th)
+      lp <- (a - 1) * log(th) + (b - 1) * log(1 - th)
+      -(ll + lp)
+    }
+    opt <- optimize(neg_log_obj, interval = c(1e-9, 1 - 1e-9))
+    opt$minimum
+  })
+}
+
+# Compute overall marginal/joint likelihood shown in panel titles
+# Using product of individual marginal likelihoods under Beta(a, b) prior:
+# P(z_s | N_s, omega, kappa) = choose(N_s, z_s) * Beta(z_s + a, N_s - z_s + b) / Beta(a, b)
+calc_likelihood <- function(z, N, omega, kappa) {
+  ab <- omega_to_ab(omega, kappa)
+  a <- ab$a
+  b <- ab$b
+  
+  log_lik_s <- lchoose(N, z) +
+    lbeta(z + a, N - z + b) -
+    lbeta(a, b)
+  exp(sum(log_lik_s))
+}
+
+# Example data proportions z_s / N_s = (0.3, 0.4, 0.5, 0.6, 0.7)
+# Using N_s = 100 each so likelihood scale matches Figure 9.12 closely
+N <- rep(100, 5)
+z <- c(30, 40, 50, 60, 70)
+prop_data <- z / N
+
+# Helper to build one panel
+make_shrinkage_panel <- function(omega, kappa, z, N) {
+  prop_data <- z / N
+  theta_hat <- fit_theta_mle(z, N, omega, kappa)
+  lik_val <- calc_likelihood(z, N, omega, kappa)
+  
+  ab <- omega_to_ab(omega, kappa)
+  
+  # Density curve over (0, 1)
+  grid_df <- tibble(
+    x = seq(0.0005, 0.9995, length.out = 2000),
+    y = dbeta(x, shape1 = ab$a, shape2 = ab$b)
+  )
+  
+  # Y positions matching the visual layout of Figure 9.12
+  y_circle <- 0.12
+  y_plus   <- -0.45
+  
+  pts_df <- tibble(
+    idx = seq_along(z),
+    x_data = prop_data,
+    x_theta = theta_hat,
+    y_plus = y_plus,
+    y_circle = y_circle,
+    theta_label = paste0("theta[", seq_along(z), "]"),
+    data_label = paste0("frac(z[", seq_along(z), "], N[", seq_along(z), "])")
+  )
+  
+  # Format scientific notation cleanly (e.g., 2.6e-142, 5.37e-141)
+  lik_formatted <- formatC(lik_val, format = "e", digits = 2)
+  lik_formatted <- sub("e([+-])0+", "e\\1", lik_formatted)
+  
+  ggplot() +
+    # Beta density curve
+    geom_line(
+      data = grid_df,
+      aes(x = x, y = y),
+      color = "#6BA4C9",
+      linewidth = 1.1
+    ) +
+    # Shrinkage arrows from data proportion (+) to MLE theta (circle)
+    geom_segment(
+      data = pts_df,
+      aes(
+        x = x_data,
+        y = y_plus + 0.08,
+        xend = x_theta,
+        yend = y_circle - 0.08
+      ),
+      arrow = arrow(length = unit(0.18, "cm"), type = "closed"),
+      color = "#222222",
+      linewidth = 0.8
+    ) +
+    # Data proportion '+' markers
+    geom_point(
+      data = pts_df,
+      aes(x = x_data, y = y_plus),
+      shape = 3,
+      size = 4.5,
+      stroke = 1.1,
+      color = "#888888"
+    ) +
+    # Estimated theta circles
+    geom_point(
+      data = pts_df,
+      aes(x = x_theta, y = y_circle),
+      shape = 21,
+      size = 3.6,
+      stroke = 1.1,
+      fill = "white",
+      color = "#6BA4C9"
+    ) +
+    # Theta labels above circles
+    geom_text(
+      data = pts_df,
+      aes(x = x_theta, y = y_circle + 0.25, label = theta_label),
+      parse = TRUE,
+      size = 4.5,
+      color = "#222222"
+    ) +
+    # Data fraction labels below '+'
+    geom_text(
+      data = pts_df,
+      aes(x = x_data, y = y_plus - 0.28, label = data_label),
+      parse = TRUE,
+      size = 4.0,
+      color = "#222222"
+    ) +
+    # Omega and kappa annotation inside panel
+    annotate(
+      "text",
+      x = 0.5,
+      y = ifelse(kappa < 5, 1.35, 3.35),
+      label = paste0("omega == ", omega, " ~','~ kappa == ", kappa),
+      parse = TRUE,
+      size = 4.5,
+      color = "#222222"
+    ) +
+    scale_x_continuous(
+      limits = c(-0.04, 1.04),
+      breaks = seq(0, 1, by = 0.2),
+      labels = sprintf("%.1f", seq(0, 1, by = 0.2)),
+      expand = c(0.02, 0.02)
+    ) +
+    scale_y_continuous(
+      limits = c(-1.05, 3.65),
+      breaks = c(-1, 0, 1, 2, 3),
+      expand = c(0.02, 0.02)
+    ) +
+    labs(
+      title = paste0("Likelihood =  ", lik_formatted),
+      x = "Data Proportion or Theta Value",
+      y = expression(dbeta(theta * "|" * omega * "," * kappa))
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      plot.title = element_text(hjust = 0.5, face = "bold", size = 13, margin = margin(b = 8)),
+      panel.grid = element_blank(),
+      axis.title.x = element_text(size = 12, margin = margin(t = 6)),
+      axis.title.y = element_text(size = 12, margin = margin(r = 6)),
+      axis.text = element_text(size = 10, color = "#222222")
+    )
+}
+
+p_left  <- make_shrinkage_panel(omega = 0.5, kappa = 2.1,  z = z, N = N)
+p_right <- make_shrinkage_panel(omega = 0.5, kappa = 15.8, z = z, N = N)
+
+# Combine side by side
+fig_9_12 <- p_left + p_right + plot_layout(ncol = 2)
+print(fig_9_12)
+
+
+
+
+############################################################################### Jags - SPEEDING UP JAGS: Binomial, beta & gamma
+##############################################################################
+
+
+
+library(rjags)
+library(coda)
+
+# Record total benchmark start time
+t_bench_start <- Sys.time()
+
+# Load dataset containing subject ID ('s') and binary outcome ('y')
+myData <- read.csv("TherapeuticTouchData.csv")
+str(myData)
+
+# Common subject index setup
+s_factor <- as.factor(myData$s)
+s_idx <- as.integer(s_factor)
+n_subj <- nlevels(s_factor)
+n_total <- nrow(myData)
+
+# Data list for Bernoulli likelihood model (trial-level)
+jags_data_bern <- list(
+  y = myData$y,
+  s = s_idx,
+  nSubj = n_subj,
+  nTotal = n_total
+)
+
+# Data list for Binomial likelihood model (subject-level sufficient statistics)
+z_subj <- as.numeric(tapply(myData$y, s_idx, sum))
+n_subj_trials <- as.numeric(tapply(myData$y, s_idx, length))
+
+if (any(n_subj_trials <= 0)) {
+  stop("Each subject must have at least one observation.")
+}
+
+jags_data_bin <- list(
+  z = z_subj,
+  n = n_subj_trials,
+  nSubj = n_subj
+)
+
+# Model string 1: Bernoulli likelihood on individual trials
+model_string_bern <- "
+model {
+  for (i in 1:nTotal) {
+    y[i] ~ dbern(theta[s[i]])
+  }
+  for (j in 1:nSubj) {
+    theta[j] ~ dbeta(omega * (kappa - 2) + 1, (1 - omega) * (kappa - 2) + 1)
+  }
+  omega ~ dbeta(2, 2)
+  kappaMinusTwo ~ dgamma(0.01, 0.01)
+  kappa <- kappaMinusTwo + 2
+}
+"
+
+# Model string 2: Binomial likelihood on aggregated counts (z, n)
+model_string_bin <- "
+model {
+  for (j in 1:nSubj) {
+    z[j] ~ dbin(theta[j], n[j])
+    theta[j] ~ dbeta(omega * (kappa - 2) + 1, (1 - omega) * (kappa - 2) + 1)
+  }
+  omega ~ dbeta(2, 2)
+  kappaMinusTwo ~ dgamma(0.01, 0.01)
+  kappa <- kappaMinusTwo + 2
+}
+"
+
+# Helper function to run one model and record timings and diagnostics
+run_jags_benchmark <- function(model_str, data_list, label,
+                               n_chains = 3, n_adapt = 1000,
+                               n_burnin = 2000, n_iter = 70000, thin = 10) {
+  t_start <- Sys.time()
+  
+  t_mcmc_start <- Sys.time()
+  mod <- jags.model(
+    textConnection(model_str),
+    data = data_list,
+    n.chains = n_chains,
+    n.adapt = n_adapt
+  )
+  update(mod, n.iter = n_burnin)
+  
+  coda_samples <- coda.samples(
+    model = mod,
+    variable.names = c("omega", "kappa", "theta"),
+    n.iter = n_iter,
+    thin = thin
+  )
+  t_mcmc_end <- Sys.time()
+  
+  t_end <- Sys.time()
+  
+  mcmc_sec <- as.numeric(difftime(t_mcmc_end, t_mcmc_start, units = "secs"))
+  total_sec <- as.numeric(difftime(t_end, t_start, units = "secs"))
+  
+  key_vars <- c("omega", "kappa", "theta[1]")
+  rhat_max <- max(gelman.diag(coda_samples[, key_vars], autoburnin = FALSE)$psrf[, "Point est."])
+  ess_vals <- effectiveSize(coda_samples[, key_vars])
+  post_means <- summary(coda_samples[, key_vars])$statistics[, "Mean"]
+  
+  list(
+    label = label,
+    mcmc_sec = mcmc_sec,
+    total_sec = total_sec,
+    coda = coda_samples,
+    rhat_max = rhat_max,
+    ess_vals = ess_vals,
+    post_means = post_means
+  )
+}
+
+# Run Bernoulli model first, then Binomial model
+res_bern <- run_jags_benchmark(model_string_bern, jags_data_bern, "dbern (trial-level)")
+res_bin  <- run_jags_benchmark(model_string_bin,  jags_data_bin,  "dbin (aggregated z, n)")
+
+t_bench_end <- Sys.time()
+bench_total_sec <- as.numeric(difftime(t_bench_end, t_bench_start, units = "secs"))
+
+# Compute speed comparison metrics
+mcmc_diff_sec <- res_bern$mcmc_sec - res_bin$mcmc_sec
+mcmc_speedup <- res_bern$mcmc_sec / res_bin$mcmc_sec
+mcmc_saved_pct <- (1 - res_bin$mcmc_sec / res_bern$mcmc_sec) * 100
+
+total_diff_sec <- res_bern$total_sec - res_bin$total_sec
+total_speedup <- res_bern$total_sec / res_bin$total_sec
+total_saved_pct <- (1 - res_bin$total_sec / res_bern$total_sec) * 100
+
+# Build side-by-side speed comparison table
+speed_table <- data.frame(
+  Metric = c("MCMC Runtime (sec)", "Total Step Runtime (sec)"),
+  dbern = round(c(res_bern$mcmc_sec, res_bern$total_sec), 3),
+  dbin = round(c(res_bin$mcmc_sec, res_bin$total_sec), 3),
+  Diff_Sec_Saved = round(c(mcmc_diff_sec, total_diff_sec), 3),
+  Speedup_Factor = round(c(mcmc_speedup, total_speedup), 2),
+  Time_Saved_Pct = round(c(mcmc_saved_pct, total_saved_pct), 1),
+  stringsAsFactors = FALSE
+)
+
+cat("\n==================== SPEED COMPARISON ====================\n")
+print(speed_table, row.names = FALSE)
+
+# Build posterior mean and ESS comparison for key parameters
+key_vars <- c("omega", "kappa", "theta[1]")
+diag_table <- data.frame(
+  Parameter = key_vars,
+  Mean_dbern = round(res_bern$post_means[key_vars], 5),
+  Mean_dbin = round(res_bin$post_means[key_vars], 5),
+  Mean_Diff = round(res_bin$post_means[key_vars] - res_bern$post_means[key_vars], 5),
+  ESS_dbern = round(res_bern$ess_vals[key_vars], 0),
+  ESS_dbin = round(res_bin$ess_vals[key_vars], 0),
+  stringsAsFactors = FALSE
+)
+
+cat("\n==================== POSTERIOR & ESS CHECK ====================\n")
+print(diag_table, row.names = FALSE)
+cat(sprintf("\nMax Gelman R-hat (key vars) -> dbern: %.4f | dbin: %.4f\n",
+            res_bern$rhat_max, res_bin$rhat_max))
+cat(sprintf("Total benchmark wall time: %.3f sec\n", bench_total_sec))
+
+# Optional diagnostic plots for the faster dbin model
+plot(res_bin$coda[, key_vars])
+
+
+
+
+
+library(rjags)
+library(coda)
+
+set.seed(2026)
+
+# Simulate large hierarchical binary dataset (e.g., 100 subjects x 200 trials = 20,000 rows)
+n_subj_sim <- 100
+trials_per_subj <- 200
+
+true_omega <- 0.45
+true_kappa <- 30
+shape1_true <- true_omega * (true_kappa - 2) + 1
+shape2_true <- (1 - true_omega) * (true_kappa - 2) + 1
+true_theta <- rbeta(n_subj_sim, shape1 = shape1_true, shape2 = shape2_true)
+
+s_sim <- rep(seq_len(n_subj_sim), each = trials_per_subj)
+y_sim <- rbinom(length(s_sim), size = 1, prob = true_theta[s_sim])
+
+n_total_sim <- length(y_sim)
+cat(sprintf("Simulated data: n_subj = %d, trials_per_subj = %d, n_total = %d\n",
+            n_subj_sim, trials_per_subj, n_total_sim))
+
+# Prepare data lists for dbern and dbin
+jags_data_bern_sim <- list(
+  y = y_sim,
+  s = s_sim,
+  nSubj = n_subj_sim,
+  nTotal = n_total_sim
+)
+
+z_sim <- as.numeric(tapply(y_sim, s_sim, sum))
+n_sim <- as.numeric(tapply(y_sim, s_sim, length))
+
+jags_data_bin_sim <- list(
+  z = z_sim,
+  n = n_sim,
+  nSubj = n_subj_sim
+)
+
+# Model definitions
+model_string_bern <- "
+model {
+  for (i in 1:nTotal) {
+    y[i] ~ dbern(theta[s[i]])
+  }
+  for (j in 1:nSubj) {
+    theta[j] ~ dbeta(omega * (kappa - 2) + 1, (1 - omega) * (kappa - 2) + 1)
+  }
+  omega ~ dbeta(2, 2)
+  kappaMinusTwo ~ dgamma(0.01, 0.01)
+  kappa <- kappaMinusTwo + 2
+}
+"
+
+model_string_bin <- "
+model {
+  for (j in 1:nSubj) {
+    z[j] ~ dbin(theta[j], n[j])
+    theta[j] ~ dbeta(omega * (kappa - 2) + 1, (1 - omega) * (kappa - 2) + 1)
+  }
+  omega ~ dbeta(2, 2)
+  kappaMinusTwo ~ dgamma(0.01, 0.01)
+  kappa <- kappaMinusTwo + 2
+}
+"
+
+run_sim_benchmark <- function(model_str, data_list,
+                              n_chains = 3, n_adapt = 500,
+                              n_burnin = 1000, n_iter = 20000, thin = 5) {
+  t_mcmc_start <- Sys.time()
+  mod <- jags.model(
+    textConnection(model_str),
+    data = data_list,
+    n.chains = n_chains,
+    n.adapt = n_adapt
+  )
+  update(mod, n.iter = n_burnin)
+  coda_samples <- coda.samples(
+    model = mod,
+    variable.names = c("omega", "kappa", "theta[1]"),
+    n.iter = n_iter,
+    thin = thin
+  )
+  t_mcmc_end <- Sys.time()
+  
+  mcmc_sec <- as.numeric(difftime(t_mcmc_end, t_mcmc_start, units = "secs"))
+  key_vars <- c("omega", "kappa", "theta[1]")
+  
+  list(
+    mcmc_sec = mcmc_sec,
+    post_means = summary(coda_samples[, key_vars])$statistics[, "Mean"],
+    ess_vals = effectiveSize(coda_samples[, key_vars])
+  )
+}
+
+res_bern_sim <- run_sim_benchmark(model_string_bern, jags_data_bern_sim)
+res_bin_sim  <- run_sim_benchmark(model_string_bin,  jags_data_bin_sim)
+
+speed_sim_table <- data.frame(
+  Model = c("dbern", "dbin"),
+  MCMC_Sec = round(c(res_bern_sim$mcmc_sec, res_bin_sim$mcmc_sec), 3),
+  Speedup_vs_dbern = round(c(1, res_bern_sim$mcmc_sec / res_bin_sim$mcmc_sec), 2),
+  Time_Saved_Pct = round(c(0, (1 - res_bin_sim$mcmc_sec / res_bern_sim$mcmc_sec) * 100), 1),
+  stringsAsFactors = FALSE
+)
+
+cat("\n--- Simulation Speed Comparison ---\n")
+print(speed_sim_table, row.names = FALSE)
+
+key_vars <- c("omega", "kappa", "theta[1]")
+check_sim_table <- data.frame(
+  Parameter = key_vars,
+  Mean_dbern = round(res_bern_sim$post_means[key_vars], 5),
+  Mean_dbin = round(res_bin_sim$post_means[key_vars], 5),
+  ESS_dbern = round(res_bern_sim$ess_vals[key_vars], 0),
+  ESS_dbin = round(res_bin_sim$ess_vals[key_vars], 0),
+  stringsAsFactors = FALSE
+)
+
+cat("\n--- Posterior Mean & ESS Check ---\n")
+print(check_sim_table, row.names = FALSE)
+
+
+
+
+############################################################################### Example: Baseball batting abilities by position
+##############################################################################
+
+
+
+
+library(rjags)
+library(coda)
+library(ggplot2)
+
+# Load batting dataset with Hits, AtBats, Player (subject), and PriPos (category)
+myData <- read.csv("BattingAverage.csv", stringsAsFactors = FALSE)
+str(myData)
+
+# Build subject and category index vectors
+subj_factor <- factor(myData$Player)
+cat_factor  <- factor(myData$PriPos)
+
+s_idx <- as.integer(subj_factor)
+c_idx <- as.integer(cat_factor)
+
+n_subj <- nlevels(subj_factor)
+n_cat  <- nlevels(cat_factor)
+
+subj_names <- levels(subj_factor)
+cat_names  <- levels(cat_factor)
+
+# Map each subject to its primary category (verify each subject maps to a single category)
+subj_cat_map <- tapply(c_idx, s_idx, function(x) {
+  ux <- unique(x)
+  if (length(ux) != 1) {
+    stop("Each subject must belong to a single category.")
+  }
+  ux
+})
+subj_cat <- as.integer(subj_cat_map)
+
+# Aggregate hits (z) and at-bats (n) per subject
+z_subj <- as.numeric(tapply(myData$Hits, s_idx, sum))
+n_subj_trials <- as.numeric(tapply(myData$AtBats, s_idx, sum))
+
+jags_data <- list(
+  z = z_subj,
+  n = n_subj_trials,
+  sCat = subj_cat,
+  nSubj = n_subj,
+  nCat = n_cat
+)
+
+# Define 3-level hierarchical model (overall -> category -> subject -> binomial likelihood)
+model_string <- "
+model {
+  for (s in 1:nSubj) {
+    z[s] ~ dbin(theta[s], n[s])
+    theta[s] ~ dbeta(
+      omega[sCat[s]] * (kappa[sCat[s]] - 2) + 1,
+      (1 - omega[sCat[s]]) * (kappa[sCat[s]] - 2) + 1
+    )
+  }
+  for (c in 1:nCat) {
+    omega[c] ~ dbeta(
+      omega0 * (kappa0 - 2) + 1,
+      (1 - omega0) * (kappa0 - 2) + 1
+    )
+    kappaMinusTwo[c] ~ dgamma(0.01, 0.01)
+    kappa[c] <- kappaMinusTwo[c] + 2
+  }
+  omega0 ~ dbeta(1, 1)
+  kappa0MinusTwo ~ dgamma(0.01, 0.01)
+  kappa0 <- kappa0MinusTwo + 2
+}
+"
+
+# Run MCMC sampling (matching thinning logic: numSavedSteps * thinSteps draws)
+n_chains <- 3
+num_saved_steps <- 11000
+thin_steps <- 20
+n_iter_per_chain <- num_saved_steps * thin_steps
+
+jags_mod <- jags.model(
+  textConnection(model_string),
+  data = jags_data,
+  n.chains = n_chains,
+  n.adapt = 1000
+)
+update(jags_mod, n.iter = 2000)
+
+mcmc_coda <- coda.samples(
+  model = jags_mod,
+  variable.names = c("omega0", "kappa0", "omega", "kappa", "theta"),
+  n.iter = n_iter_per_chain,
+  thin = thin_steps
+)
+
+# Diagnostics for selected parameters (equivalent to diagMCMC calls)
+diag_vars <- c("omega[1]", "omega0", "kappa[1]", "kappa0", "theta[1]")
+diag_vars <- diag_vars[diag_vars %in% varnames(mcmc_coda)]
+
+print(gelman.diag(mcmc_coda[, diag_vars]))
+print(effectiveSize(mcmc_coda[, diag_vars]))
+plot(mcmc_coda[, diag_vars])
+
+# Posterior summary statistics (mean, SD, quantiles, and 95% HDI)
+chain_mat <- as.matrix(mcmc_coda)
+
+calc_hdi <- function(vec, cred_mass = 0.95) {
+  sorted_x <- sort(vec)
+  n_samples <- length(sorted_x)
+  ci_width <- floor(cred_mass * n_samples)
+  if (ci_width < 1) return(c(HDI_low = NA_real_, HDI_high = NA_real_))
+  widths <- sorted_x[(ci_width + 1):n_samples] - sorted_x[1:(n_samples - ci_width)]
+  best_idx <- which.min(widths)
+  c(HDI_low = sorted_x[best_idx], HDI_high = sorted_x[best_idx + ci_width])
+}
+
+summary_df <- data.frame(
+  Parameter = colnames(chain_mat),
+  Mean = colMeans(chain_mat),
+  SD = apply(chain_mat, 2, sd),
+  Q2.5 = apply(chain_mat, 2, quantile, probs = 0.025),
+  Median = apply(chain_mat, 2, median),
+  Q97.5 = apply(chain_mat, 2, quantile, probs = 0.975),
+  t(apply(chain_mat, 2, calc_hdi, cred_mass = 0.95)),
+  row.names = NULL,
+  stringsAsFactors = FALSE
+)
+
+cat("\n--- Posterior Summary (Top 15 Rows) ---\n")
+print(head(summary_df, 15), digits = 4)
+
+# Helper to summarize posterior differences between two named categories or players
+summarize_diff <- function(vec_a, vec_b, label) {
+  diff_vec <- vec_a - vec_b
+  hdi <- calc_hdi(diff_vec, cred_mass = 0.95)
+  prob_gt_zero <- mean(diff_vec > 0)
+  data.frame(
+    Comparison = label,
+    Mean_Diff = mean(diff_vec),
+    SD_Diff = sd(diff_vec),
+    HDI_low = hdi["HDI_low"],
+    HDI_high = hdi["HDI_high"],
+    P_gt_0 = prob_gt_zero,
+    stringsAsFactors = FALSE
+  )
+}
+
+# Category comparisons (diffCList)
+cat_pairs <- list(
+  c("Pitcher", "Catcher"),
+  c("Catcher", "1st Base")
+)
+
+cat_diff_list <- lapply(cat_pairs, function(pair) {
+  idx1 <- match(pair[1], cat_names)
+  idx2 <- match(pair[2], cat_names)
+  if (is.na(idx1) || is.na(idx2)) return(NULL)
+  summarize_diff(
+    chain_mat[, paste0("omega[", idx1, "]")],
+    chain_mat[, paste0("omega[", idx2, "]")],
+    paste0("omega: ", pair[1], " - ", pair[2])
+  )
+})
+cat_diff_df <- do.call(rbind, cat_diff_list)
+
+if (!is.null(cat_diff_df)) {
+  cat("\n--- Category Mode Differences (omega_c1 - omega_c2) ---\n")
+  print(cat_diff_df, digits = 4, row.names = FALSE)
+}
+
+# Subject comparisons (diffSList)
+subj_pairs <- list(
+  c("Kyle Blanks", "Bruce Chen"),
+  c("Mike Leake", "Wandy Rodriguez"),
+  c("Andrew McCutchen", "Brett Jackson"),
+  c("ShinSoo Choo", "Ichiro Suzuki")
+)
+
+subj_diff_list <- lapply(subj_pairs, function(pair) {
+  idx1 <- match(pair[1], subj_names)
+  idx2 <- match(pair[2], subj_names)
+  if (is.na(idx1) || is.na(idx2)) return(NULL)
+  summarize_diff(
+    chain_mat[, paste0("theta[", idx1, "]")],
+    chain_mat[, paste0("theta[", idx2, "]")],
+    paste0("theta: ", pair[1], " - ", pair[2])
+  )
+})
+subj_diff_df <- do.call(rbind, subj_diff_list)
+
+if (!is.null(subj_diff_df)) {
+  cat("\n--- Subject Parameter Differences (theta_s1 - theta_s2) ---\n")
+  print(subj_diff_df, digits = 4, row.names = FALSE)
+  
+  # Plot posterior distributions of subject differences with 95% HDI and 0 reference line
+  plot_df <- do.call(rbind, lapply(subj_pairs, function(pair) {
+    idx1 <- match(pair[1], subj_names)
+    idx2 <- match(pair[2], subj_names)
+    if (is.na(idx1) || is.na(idx2)) return(NULL)
+    data.frame(
+      Comparison = paste0(pair[1], " - ", pair[2]),
+      diff_val = chain_mat[, paste0("theta[", idx1, "]")] - chain_mat[, paste0("theta[", idx2, "]")],
+      stringsAsFactors = FALSE
+    )
+  }))
+  
+  p_diff <- ggplot(plot_df, aes(x = diff_val)) +
+    geom_density(fill = "#6BA4C9", alpha = 0.5, color = "#2C5E8A") +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "#333333") +
+    facet_wrap(~ Comparison, scales = "free") +
+    labs(
+      title = "Posterior Differences in Batting Ability (theta_s1 - theta_s2)",
+      x = "Difference in Theta",
+      y = "Density"
+    ) +
+    theme_bw()
+  
+  print(p_diff)
+}
+
+
+
+############################################################################### Exercise
+##############################################################################
+
+
+
+#9.1
+
+#(B)
+
+library(ggplot2)
+library(patchwork)
+
+# Create tidy data frame for both gamma distributions
+k <- seq(0.001, 200, length.out = 10000)
+df_gamma <- rbind(
+  data.frame(
+    k = k,
+    density = dgamma(k, shape = 1.105125, rate = 0.1051249),
+    Prior = "Mode 1 (shape=1.105, rate=0.105)"
+  ),
+  data.frame(
+    k = k,
+    density = dgamma(k, shape = 0.01, rate = 0.01),
+    Prior = "Mean 1 (shape=0.01, rate=0.01)"
+  )
+)
+
+df_gamma$Prior <- factor(
+  df_gamma$Prior,
+  levels = c("Mode 1 (shape=1.105, rate=0.105)", "Mean 1 (shape=0.01, rate=0.01)")
+)
+
+# Helper function to build each zoomed panel
+make_gamma_panel <- function(y_limits = NULL, title_text) {
+  ggplot(df_gamma, aes(x = k, y = density, color = Prior)) +
+    geom_line(linewidth = 0.8) +
+    scale_color_manual(values = c("black", "skyblue")) +
+    coord_cartesian(ylim = y_limits) +
+    labs(
+      title = title_text,
+      x = "k",
+      y = "dgamma(k)",
+      color = NULL
+    ) +
+    theme_bw() +
+    theme(
+      legend.position = c(0.82, 0.78),
+      legend.background = element_rect(fill = "white", color = "grey70"),
+      plot.title = element_text(face = "bold", size = 11)
+    )
+}
+
+p1 <- make_gamma_panel(y_limits = c(0, 0.085), title_text = "Gamma Distrib's (SD=10)")
+p2 <- make_gamma_panel(y_limits = c(0.07, 0.08), title_text = "Gamma Distrib's (SD=10), zoomed in (peak)")
+p3 <- make_gamma_panel(y_limits = c(0, 8.0e-5), title_text = "Gamma Distrib's (SD=10), zoomed in (tail)")
+
+p1 / p2 / p3
+
+
+#(C)
+
+
+
+library(rjags)
+library(coda)
+library(ggplot2)
+library(patchwork)
+
+# Load Therapeutic Touch dataset directly from CSV
+tt_raw <- read.csv("TherapeuticTouchData.csv", stringsAsFactors = FALSE)
+
+subj_factor <- factor(tt_raw$s)
+z_vec <- as.numeric(tapply(tt_raw$y, subj_factor, sum))
+n_vec <- as.numeric(tapply(tt_raw$y, subj_factor, length))
+subj_labels <- levels(subj_factor)
+
+jags_data <- list(
+  z = z_vec,
+  n = n_vec,
+  nSubj = length(z_vec)
+)
+
+# Function to run the 2-level hierarchical model for a given Gamma(shape, rate) prior on kappaMinusTwo
+run_tt_hierarchical <- function(gamma_shape, gamma_rate, prior_label) {
+  model_string <- sprintf("
+  model {
+    for (s in 1:nSubj) {
+      z[s] ~ dbin(theta[s], n[s])
+      theta[s] ~ dbeta(omega * (kappa - 2) + 1, (1 - omega) * (kappa - 2) + 1)
+    }
+    omega ~ dbeta(1, 1)
+    kappaMinusTwo ~ dgamma(%f, %f)
+    kappa <- kappaMinusTwo + 2
+  }
+  ", gamma_shape, gamma_rate)
+  
+  jags_mod <- jags.model(
+    textConnection(model_string),
+    data = jags_data,
+    n.chains = 3,
+    n.adapt = 1000,
+    quiet = TRUE
+  )
+  update(jags_mod, n.iter = 2000, progress.bar = "none")
+  
+  mcmc_out <- coda.samples(
+    model = jags_mod,
+    variable.names = c("omega", "kappa", "theta"),
+    n.iter = 20000,
+    thin = 2,
+    progress.bar = "none"
+  )
+  
+  df <- as.data.frame(as.matrix(mcmc_out))
+  df$Prior <- prior_label
+  return(df)
+}
+
+# Run 1: Mean = 1, SD = 10 -> dgamma(0.01, 0.01)
+post_mean1 <- run_tt_hierarchical(0.01, 0.01, "Mean = 1, SD = 10 (dgamma(0.01, 0.01))")
+
+# Run 2: Mode = 1, SD = 10 -> dgamma(1.105125, 0.1051249)
+post_mode1 <- run_tt_hierarchical(1.105125, 0.1051249, "Mode = 1, SD = 10 (dgamma(1.105125, 0.1051249))")
+
+post_all <- rbind(post_mean1, post_mode1)
+
+# Helper for 95% HDI
+calc_hdi <- function(vec, cred_mass = 0.95) {
+  sx <- sort(vec)
+  n <- length(sx)
+  w <- floor(cred_mass * n)
+  idx <- which.min(sx[(w + 1):n] - sx[1:(n - w)])
+  c(HDI_low = sx[idx], HDI_high = sx[idx + w])
+}
+
+# Print posterior summaries for omega, kappa, first subject, and last subject
+last_idx <- length(z_vec)
+target_params <- c("omega", "kappa", "theta[1]", paste0("theta[", last_idx, "]"))
+
+for (pr in unique(post_all$Prior)) {
+  sub_df <- post_all[post_all$Prior == pr, target_params]
+  cat("\n==================================================\n")
+  cat("Prior:", pr, "\n")
+  cat("==================================================\n")
+  res <- t(sapply(sub_df, function(x) {
+    c(Mean = mean(x), Median = median(x), SD = sd(x), calc_hdi(x))
+  }))
+  print(round(res, 4))
+}
+
+# Compare posterior densities across both priors
+p_omega <- ggplot(post_all, aes(x = omega, fill = Prior, color = Prior)) +
+  geom_density(alpha = 0.35, linewidth = 0.8) +
+  geom_vline(xintercept = 0.5, linetype = "dashed", color = "grey40") +
+  labs(title = "Posterior of Group Mode (omega)", x = "omega", y = "Density") +
+  theme_bw()
+
+p_kappa <- ggplot(post_all, aes(x = kappa, fill = Prior, color = Prior)) +
+  geom_density(alpha = 0.35, linewidth = 0.8) +
+  coord_cartesian(xlim = c(0, 150)) +
+  labs(title = "Posterior of Group Concentration (kappa)", x = "kappa", y = "Density") +
+  theme_bw()
+
+p_t1 <- ggplot(post_all, aes(x = `theta[1]`, fill = Prior, color = Prior)) +
+  geom_density(alpha = 0.35, linewidth = 0.8) +
+  geom_vline(xintercept = z_vec[1] / n_vec[1], linetype = "dotted", color = "black") +
+  labs(
+    title = paste0("Subject 1 (", subj_labels[1], ", z/N = ", z_vec[1], "/", n_vec[1], ")"),
+    x = "theta[1]", y = "Density"
+  ) +
+  theme_bw()
+
+last_col <- paste0("theta[", last_idx, "]")
+p_tlast <- ggplot(post_all, aes(x = .data[[last_col]], fill = Prior, color = Prior)) +
+  geom_density(alpha = 0.35, linewidth = 0.8) +
+  geom_vline(xintercept = z_vec[last_idx] / n_vec[last_idx], linetype = "dotted", color = "black") +
+  labs(
+    title = paste0("Subject ", last_idx, " (", subj_labels[last_idx], ", z/N = ", z_vec[last_idx], "/", n_vec[last_idx], ")"),
+    x = last_col, y = "Density"
+  ) +
+  theme_bw()
+
+(p_omega | p_kappa) / (p_t1 | p_tlast) +
+  plot_layout(guides = "collect") &
+  theme(legend.position = "bottom")
+
+
+
+#Part8 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
