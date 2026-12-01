@@ -730,3 +730,463 @@ model_psi_rest <- "
 
 fit_psi_rest <- sem(model_psi_rest, fixed.x = FALSE, data = pm)
 summary(fit_psi_rest, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+
+
+
+#BK(Baron & Kenny)
+
+
+pm <- read.csv(file = "pathmodel.csv", header = TRUE)
+
+bk.step1 <- lm(formula = cbind(v2, v3) ~ v1, data = pm)
+summary(bk.step1)
+
+bk.step2 <- lm(formula = v4 ~ v1, data = pm)
+summary(bk.step2)
+
+bk.step3 <- lm(formula = v4 ~ v1 + v2 + v3, data = pm)
+summary(bk.step3)
+
+
+#bootstrap
+library(boot)
+
+# Define bootstrap statistic function for parallel multiple mediation
+med_boot_fn <- function(data, indices) {
+  d <- data[indices, ]
+  
+  # Path a1 and a2: predictors on mediators
+  fit_m2 <- lm(v2 ~ v1, data = d)
+  fit_m3 <- lm(v3 ~ v1, data = d)
+  a1 <- coef(fit_m2)["v1"]
+  a2 <- coef(fit_m3)["v1"]
+  
+  # Path b1, b2, and c_prime: mediators and predictor on outcome
+  fit_y <- lm(v4 ~ v1 + v2 + v3, data = d)
+  b1 <- coef(fit_y)["v2"]
+  b2 <- coef(fit_y)["v3"]
+  c_prime <- coef(fit_y)["v1"]
+  
+  # Indirect effects, total indirect effect, and contrast
+  ind1 <- a1 * b1
+  ind2 <- a2 * b2
+  tot_ind <- ind1 + ind2
+  diff_ind <- ind1 - ind2
+  
+  c(ind1 = ind1, ind2 = ind2, tot_ind = tot_ind, diff_ind = diff_ind, c_prime = c_prime)
+}
+
+set.seed(1234)
+boot_res <- boot(data = pm, statistic = med_boot_fn, R = 5000)
+boot_res$t0
+# Print point estimates and BCa confidence intervals for each path
+for (i in seq_along(boot_res$t0)) {
+  nm <- names(boot_res$t0)[i]
+  cat("\n---", nm, "---\n")
+  cat("Estimate:", round(boot_res$t0[i], 5), "\n")
+  print(boot.ci(boot_res, type = c("perc", "bca"), index = i))
+}
+
+
+library(ggplot2)
+
+# Extract estimates and 95% BCa confidence intervals from boot_res
+plot_df <- do.call(rbind, lapply(seq_along(boot_res$t0), function(i) {
+  ci <- boot.ci(boot_res, type = "bca", index = i)
+  data.frame(
+    term = names(boot_res$t0)[i],
+    est  = boot_res$t0[i],
+    low  = ci$bca[4],
+    high = ci$bca[5],
+    stringsAsFactors = FALSE
+  )
+}))
+
+# Set readable labels and display order
+label_map <- c(
+  "tot_ind.v1"  = "Total Indirect (a1*b1 + a2*b2)",
+  "ind1.v1"     = "Indirect via v2 (a1*b1)",
+  "ind2.v1"     = "Indirect via v3 (a2*b2)",
+  "diff_ind.v1" = "Indirect Diff (ind1 - ind2)",
+  "c_prime.v1"  = "Direct Effect (c')"
+)
+
+plot_df$label <- factor(
+  label_map[plot_df$term],
+  levels = rev(unname(label_map))
+)
+plot_df$sig <- ifelse(plot_df$low > 0 | plot_df$high < 0, "Significant", "Non-significant")
+plot_df$val_label <- sprintf("%.3f [%.3f, %.3f]", plot_df$est, plot_df$low, plot_df$high)
+
+# Plot point estimates and 95% BCa confidence intervals
+ggplot(plot_df, aes(x = est, y = label, color = sig)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "#7F8C8D", linewidth = 0.6) +
+  geom_errorbarh(aes(xmin = low, xmax = high), height = 0.18, linewidth = 0.9) +
+  geom_point(size = 3.2) +
+  geom_text(
+    aes(label = val_label),
+    vjust = -1.1,
+    size = 3.5,
+    fontface = "bold",
+    show.legend = FALSE
+  ) +
+  scale_color_manual(
+    values = c("Significant" = "#1B4F72", "Non-significant" = "#95A5A6")
+  ) +
+  scale_x_continuous(expand = expansion(mult = c(0.12, 0.18))) +
+  labs(
+    title = "Bootstrap Estimates & 95% BCa Confidence Intervals",
+    subtitle = "5,000 bootstrap replicates | Dashed line indicates null effect (0)",
+    x = "Effect Size (Estimate & 95% BCa CI)",
+    y = NULL,
+    color = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_line(color = "#EAECEE", linewidth = 0.4),
+    axis.text.y = element_text(face = "bold", color = "#2C3E50"),
+    plot.title = element_text(face = "bold", color = "#1B4F72"),
+    plot.subtitle = element_text(color = "#566573", size = 10),
+    legend.position = "top",
+    legend.justification = "left"
+  )
+
+
+
+#SEM
+library(lavaan)
+
+# Specify the mediation model (LISREL matrix notation)
+hypm3 <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  v2 ~ v1; v3 ~ v1; v4 ~ v1
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  v4 ~ v2 + v3
+
+  # Covariances between exogenous vars (PHI)
+  v1 ~~ v1
+
+  # Covariances between endogenous vars (PSI)
+  v2 ~~ v2; v3 ~~ v3; v4 ~~ v4
+  v2 ~~ v3
+
+  # Intercept of exogenous var (KAPPA)
+  v1 ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  v2 ~ 1; v3 ~ 1; v4 ~ 1
+"
+
+# Estimate the structural equation model
+obj.hypm3 <- sem(hypm3, fixed.x = F, data = pm)
+
+# Summarize model results with fit measures, standardized estimates, and R-squared
+summary(obj.hypm3, fit.measures = T, standardized = T, rsquare = T)
+
+
+
+library(lavaan)
+
+# Specify the mediation model with defined parameters (DE, IE, TE)
+mym3a <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  v2 ~ g12*v1; v3 ~ g13*v1; v4 ~ g14*v1
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  v4 ~ b24*v2 + b34*v3
+
+  # Covariances between exogenous vars (PHI)
+  v1 ~~ v1
+
+  # Covariances between endogenous vars (PSI)
+  v2 ~~ v2; v3 ~~ v3; v4 ~~ v4
+  v2 ~~ v3
+
+  # Intercept of exogenous var (KAPPA)
+  v1 ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  v2 ~ 1; v3 ~ 1; v4 ~ 1
+
+  # Making new parameters
+  DE := g14
+  IE2 := g12*b24
+  IE3 := g13*b34
+  IE := g12*b24 + g13*b34
+  TE := g14 + g12*b24 + g13*b34
+"
+
+# Estimate the structural equation model
+obj.mym3a <- sem(mym3a, fixed.x = F, data = pm)
+
+# Summarize model results including defined parameters
+summary(obj.mym3a, fit.measures = T, standardized = T, rsquare = T)
+
+
+
+library(lavaan)
+
+# Specify the mediation model with defined parameters and indirect effect equality test
+mym3a <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  v2 ~ g12*v1; v3 ~ g13*v1; v4 ~ g14*v1
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  v4 ~ b24*v2 + b34*v3
+
+  # Covariances between exogenous vars (PHI)
+  v1 ~~ v1
+
+  # Covariances between endogenous vars (PSI)
+  v2 ~~ v2; v3 ~~ v3; v4 ~~ v4
+  v2 ~~ v3
+
+  # Intercept of exogenous var (KAPPA)
+  v1 ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  v2 ~ 1; v3 ~ 1; v4 ~ 1
+
+  # Making new parameters and equality test of indirect effects
+  DE := g14
+  IE2 := g12*b24
+  IE3 := g13*b34
+  IE := g12*b24 + g13*b34
+  TE := g14 + g12*b24 + g13*b34
+  DIFF_IE := IE2 - IE3
+"
+
+# Estimate the structural equation model
+obj.mym3a <- sem(mym3a, fixed.x = F, data = pm)
+
+# Summarize model results including defined parameters
+summary(obj.mym3a, fit.measures = T, standardized = T, rsquare = T)
+
+
+
+
+#nonrecursive(순환모형(
+library(lavaan)
+
+# Estimate non-recursive model in Figure 3-5
+# Input correlation (covariance) matrix as lower triangle
+lower <- "
+1.0000
+0.2220 1.0000
+0.4105 0.3240 1.0000
+0.3355 0.2302 0.2995 1.0000
+0.1861 0.2707 0.2930 0.2950 1.0000
+0.2598 0.2786 0.4216 0.5007 0.3607 1.0000
+"
+
+# Convert lower triangle string into a named covariance/correlation matrix
+dhp1968 <- lav_getcov(lower, names = c("r_intel",
+                                       "r_ses",
+                                       "r_occasp",
+                                       "f_intel",
+                                       "f_ses",
+                                       "f_occasp"))
+dhp1968
+
+library(lavaan)
+
+# Specify non-recursive path model in LISREL matrix notation
+mympd <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  r_occasp ~ r_intel + r_ses + f_ses
+  f_occasp ~ f_intel + r_ses + f_ses
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  r_occasp ~ f_occasp
+  f_occasp ~ r_occasp
+
+  # Covariances between exogenous vars (PHI)
+  r_intel ~~ r_intel; r_ses ~~ r_ses
+  f_intel ~~ f_intel; f_ses ~~ f_ses
+  r_intel ~~ r_ses; r_intel ~~ f_intel; r_intel ~~ f_ses
+  r_ses ~~ f_intel; r_ses ~~ f_ses
+  f_intel ~~ f_ses
+
+  # Covariances between endogenous vars (PSI)
+  f_occasp ~~ f_occasp; r_occasp ~~ r_occasp
+  f_occasp ~~ r_occasp
+
+  # Intercept of exogenous vars (KAPPA)
+  r_intel ~ 1; r_ses ~ 1
+  f_intel ~ 1; f_ses ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  r_occasp ~ 1; f_occasp ~ 1
+"
+
+# Estimate model from correlation/covariance matrix with sample size N = 329
+obj.mympd <- sem(mympd, fixed.x = F, sample.cov = dhp1968, sample.nobs = 329)
+
+# Summarize model results
+summary(obj.mympd, fit.measures = T, standardized = T, rsquare = T)
+
+### 참고 사항
+#원시 데이터(`data = ...`) 대신 상관/공분산 행렬(`dhp1968`)을 직접 투입할 때는 `sample.cov`와 표본 크기(`sample.nobs = 329`)를 함께 지정해야 합니다[cite: 5].
+#공분산(또는 상관계수) 행렬만으로는 관측치 개수($N$) 정보와 각 변수의 평균 정보가 행렬 안에 담겨 있지 않기 때문입니다.
+
+
+#매개변수간 동등성 검정
+# Specify non-recursive path model in LISREL matrix notation
+mympd2 <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  r_occasp ~ r_intel + r_ses + f_ses
+  f_occasp ~ f_intel + r_ses + f_ses
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  r_occasp ~ b*f_occasp
+  f_occasp ~ b*r_occasp
+
+  # Covariances between exogenous vars (PHI)
+  r_intel ~~ r_intel; r_ses ~~ r_ses
+  f_intel ~~ f_intel; f_ses ~~ f_ses
+  r_intel ~~ r_ses; r_intel ~~ f_intel; r_intel ~~ f_ses
+  r_ses ~~ f_intel; r_ses ~~ f_ses
+  f_intel ~~ f_ses
+
+  # Covariances between endogenous vars (PSI)
+  f_occasp ~~ f_occasp; r_occasp ~~ r_occasp
+  f_occasp ~~ r_occasp
+
+  # Intercept of exogenous vars (KAPPA)
+  r_intel ~ 1; r_ses ~ 1
+  f_intel ~ 1; f_ses ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  r_occasp ~ 1; f_occasp ~ 1
+"
+
+# Estimate model from correlation/covariance matrix with sample size N = 329
+obj.mympd2 <- sem(mympd2, fixed.x = F, sample.cov = dhp1968, sample.nobs = 329)
+
+# Summarize model results
+summary(obj.mympd2, fit.measures = T, standardized = T, rsquare = T)
+
+anova(obj.mympd, obj.mympd2)
+
+
+
+#내생변수에 대한 외생변수의 직접효과 간접효과, 총효과 추정
+
+library(lavaan)
+
+# Specify non-recursive model with direct, indirect, and total effects
+mypm4b <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  r_occasp ~ g11*r_intel + g21*r_ses + g31*f_ses
+  f_occasp ~ g42*f_intel + g32*f_ses + g22*r_ses
+
+  # Endogenous vars influence on endogenous vars (BETA)
+  r_occasp ~ b21*f_occasp
+  f_occasp ~ b12*r_occasp
+
+  # Covariances between exogenous vars (PHI)
+  r_intel ~~ r_intel; r_ses ~~ r_ses
+  f_intel ~~ f_intel; f_ses ~~ f_ses
+  r_intel ~~ r_ses; r_intel ~~ f_intel; r_intel ~~ f_ses
+  r_ses ~~ f_intel; r_ses ~~ f_ses
+  f_intel ~~ f_ses
+
+  # Covariances between endogenous vars (PSI)
+  f_occasp ~~ f_occasp; r_occasp ~~ r_occasp
+  f_occasp ~~ r_occasp
+
+  # Intercept of exogenous vars (KAPPA)
+  r_intel ~ 1; r_ses ~ 1
+  f_intel ~ 1; f_ses ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  r_occasp ~ 1; f_occasp ~ 1
+
+  # Making new parameters
+  DE11 := g11
+  DE21 := g21; DE22 := g22
+  DE31 := g31; DE32 := g32
+  DE42 := g42
+  IE12 := g11*b12
+  IE21 := g22*b21; IE22 := g21*b12
+  IE31 := g32*b21; IE32 := g31*b12
+  IE41 := g42*b21
+  TE11 := DE11; TE12 := IE12
+  TE21 := DE21+IE21; TE22 := DE22+IE22
+  TE31 := DE31+IE31; TE32 := DE32+IE32
+"
+
+# Estimate model from correlation/covariance matrix with N = 329
+obj.mypm4b <- sem(mypm4b, fixed.x = F, sample.cov = dhp1968, sample.nobs = 329)
+
+# Summarize model results including standardized estimates
+summary(obj.mypm4b, standardized = TRUE)
+
+
+
+#교차지체모형(cross-lagged model)
+
+library(lavaan)
+
+# Cross-lagged model test
+colnames(pm) <- c("x1", "x2", "y1", "y2")
+
+mypm5 <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  x2 ~ x1 + y1; y2 ~ x1 + y1
+
+  # Covariances between exogenous vars (PHI)
+  x1 ~~ x1; y1 ~~ y1; x1 ~~ y1
+
+  # Covariances between endogenous vars (PSI)
+  x2 ~~ x2; y2 ~~ y2; x2 ~~ y2
+
+  # Intercept of exogenous var (KAPPA)
+  x1 ~ 1; y1 ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  x2 ~ 1; y2 ~ 1
+"
+
+# Estimate the cross-lagged structural equation model
+obj.mypm5 <- sem(mypm5, fixed.x = F, data = pm)
+
+# Summarize model results with standardized estimates and R-squared
+summary(obj.mypm5, standardized = T, rsquare = T)
+
+
+
+#동등성검정(교차 경로)
+library(lavaan)
+
+# Cross-lagged path equality test
+mypm5a <- "
+  # Exogenous vars influence on endogenous vars (GAMMA)
+  x2 ~ x1 + g*y1; y2 ~ x1 + g*y1
+
+  # Covariances between exogenous vars (PHI)
+  x1 ~~ x1; y1 ~~ y1; x1 ~~ y1
+
+  # Covariances between endogenous vars (PSI)
+  x2 ~~ x2; y2 ~~ y2; x2 ~~ y2
+
+  # Intercept of exogenous var (KAPPA)
+  x1 ~ 1; y1 ~ 1
+
+  # Intercepts of endogenous vars (ALPHA)
+  x2 ~ 1; y2 ~ 1
+"
+
+# Estimate constrained cross-lagged model
+obj.mypm5a <- sem(mypm5a, fixed.x = F, data = pm)
+
+# Chi-square difference test between unconstrained (obj.mypm5) and constrained (obj.mypm5a) models
+anova(obj.mypm5, obj.mypm5a)
+
+
+#Part4 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
