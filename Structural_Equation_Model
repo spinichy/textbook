@@ -1190,3 +1190,174 @@ anova(obj.mypm5, obj.mypm5a)
 
 
 #Part4 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+#data
+f4structure <- read.csv(file = "f4structure.csv", head = TRUE)
+library("lavaan")
+colnames(f4structure)
+
+
+
+#SEM
+# Define relationships among latent variables: X is independent, Y is dependent, M1 and M2 mediate X -> Y
+mymodel <- "
+  # Factor loadings (LAMBDA-X)
+  X =~ X1 + X2 + X3 + X4 + X5
+
+  # Factor loadings (LAMBDA-Y)
+  M1 =~ X6 + X7 + X8 + X9 + X10
+  M2 =~ X11 + X12 + X13 + X14 + X15
+  Y =~ X16 + X17 + X18 + X19 + X20
+
+  # Covariance between observed vars (THETA-delta)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3; X4 ~~ X4; X5 ~~ X5
+
+  # Covariance between observed vars (THETA-epsilon)
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8; X9 ~~ X9; X10 ~~ X10
+  X11 ~~ X11; X12 ~~ X12; X13 ~~ X13; X14 ~~ X14; X15 ~~ X15
+  X16 ~~ X16; X17 ~~ X17; X18 ~~ X18; X19 ~~ X19; X20 ~~ X20
+
+  # Exogenous vars influence on Endogenous vars (GAMMA)
+  M1 ~ X; M2 ~ X; Y ~ X
+
+  # Endogenous vars influence on Endogenous vars (BETA)
+  Y ~ M1 + M2
+
+  # Covariances between exogenous vars (PHI)
+  X ~~ X
+
+  # Covariances between endogenous vars (PSI)
+  M1 ~~ M1; M2 ~~ M2; Y ~~ Y; M1 ~~ M2
+"
+
+# Estimate SEM and display fit measures and standardized estimates
+obj.mymodel <- sem(mymodel, data = f4structure)
+summary(obj.mymodel, fit.measures = TRUE, standardized = TRUE)
+
+
+
+#수정지수
+modindices(obj.mymodel)
+
+# Critical chi-square value for df = 1 at alpha = 0.05 and alpha = 0.01
+crit_05 <- qchisq(1 - 0.05, df = 1)
+cat("Critical value (df = 1, alpha = 0.05):", round(crit_05, 4), "\n")
+
+
+modindices(obj.mymodel)[modindices(obj.mymodel)$mi > 4,]
+
+
+
+#표준화
+# Extract standardized parameter estimates for CR and AVE calculations
+myest <- standardizedSolution(obj.mymodel)
+myest
+
+
+
+#CR, AVE
+# Extract standardized factor loadings from myest
+X.loadings <- myest[1:5, 4]
+M1.loadings <- myest[6:10, 4]
+M2.loadings <- myest[11:15, 4]
+Y.loadings <- myest[16:20, 4]
+
+# Extract standardized error variances (unique variances) from myest
+X.var.theta <- myest[21:25, 4]
+M1.var.theta <- myest[26:30, 4]
+M2.var.theta <- myest[31:35, 4]
+Y.var.theta <- myest[36:40, 4]
+
+# Custom function to compute Composite Reliability (CR) and Average Variance Extracted (AVE)
+CR.AVE.function <- function(myloadings, mythetas) {
+  SS.L2 <- sum(myloadings)^2
+  SS.Lsq <- sum(myloadings^2)
+  SS.thetas <- sum(mythetas)
+  myCR <- SS.L2 / (SS.L2 + SS.thetas)
+  myAVE <- SS.Lsq / (SS.Lsq + SS.thetas)
+  myresult <- cbind(myCR, myAVE)
+  colnames(myresult) <- c("Composite.Reliability", "AVE")
+  return(myresult)
+}
+
+# Compute CR and AVE for each construct
+CR.AVE.function(X.loadings, X.var.theta)
+CR.AVE.function(M1.loadings, M1.var.theta)
+CR.AVE.function(M2.loadings, M2.var.theta)
+CR.AVE.function(Y.loadings, Y.var.theta)
+
+
+
+
+# Append mean and intercept specifications for K and Alpha matrices, 절편 추기
+mymode2 <- paste(
+  mymodel,
+  "# Means of exogenous variables",
+  "X1 ~ 1; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1",
+  "# Intercepts of endogenous variables",
+  "X6 ~ 1; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1",
+  "X11 ~ 1; X12 ~ 1; X13 ~ 1; X14 ~ 1; X15 ~ 1",
+  "X16 ~ 1; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1",
+  sep = "\n"
+)
+
+
+obj.mymode2 <- sem(mymode2, data = f4structure)
+summary(obj.mymode2, fit.measures = TRUE, standardized = TRUE)
+
+
+
+#동등성제약
+# Test equality constraints on factor loadings of M2
+mysem1a <- "
+  # Factor loadings (LAMBDA-X)
+  X =~ X1 + X2 + X3 + X4 + X5
+
+  # Factor loadings (LAMBDA-Y) with equality constraint on M2 indicators
+  M1 =~ X6 + X7 + X8 + X9 + X10
+  M2 =~ g1*X11 + g1*X12 + g1*X13 + g1*X14 + g1*X15
+  Y =~ X16 + X17 + X18 + X19 + X20
+
+  # Covariance between observed vars (THETA-delta)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3; X4 ~~ X4; X5 ~~ X5
+
+  # Covariance between observed vars (THETA-epsilon)
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8; X9 ~~ X9; X10 ~~ X10
+  X11 ~~ X11; X12 ~~ X12; X13 ~~ X13; X14 ~~ X14; X15 ~~ X15
+  X16 ~~ X16; X17 ~~ X17; X18 ~~ X18; X19 ~~ X19; X20 ~~ X20
+
+  # Exogenous vars influence on Endogenous vars (GAMMA)
+  M1 ~ X; M2 ~ X; Y ~ X
+
+  # Endogenous vars influence on Endogenous vars (BETA)
+  Y ~ M1 + M2
+
+  # Covariances between exogenous vars (PHI)
+  X ~~ X
+
+  # Covariances between endogenous vars (PSI)
+  M1 ~~ M1; M2 ~~ M2; Y ~~ Y; M1 ~~ M2
+"
+
+# Fit constrained model and compare with unconstrained model via likelihood ratio test
+obj.mysem1a <- sem(mysem1a, data = f4structure)
+anova(obj.mymodel, obj.mysem1a)
+
+
+
+# 158쪽: M2 관측변수(X11~X15) 절편 동등성 제약 모형(mysem2a)
+mysem2a <- paste(
+  mymode2,
+  "# Means of exogenous variables",
+  "X1 ~ 1; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1",
+  "# Intercepts of endogenous variables",
+  "X6 ~ 1; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1",
+  "X11 ~ w2*1; X12 ~ w2*1; X13 ~ w2*1; X14 ~ w2*1; X15 ~ w2*1",
+  "X16 ~ 1; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1",
+  sep = "\n"
+)
+
+obj.mysem2a <- sem(mysem2a, data = f4structure)
+anova(obj.mymode2, obj.mysem2a)
