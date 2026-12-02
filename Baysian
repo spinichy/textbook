@@ -6530,3 +6530,632 @@ p_tlast <- ggplot(post_all, aes(x = .data[[last_col]], fill = Prior, color = Pri
 
 
 #Part8 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+############################################################################### 
+# Solution by formal analysis
+##############################################################################
+
+
+
+library(tidyverse)
+
+# Helper function to create rounded rectangle coordinates
+rounded_rect_df <- function(xmin, xmax, ymin, ymax, r = 0.25, n = 40) {
+  angles_tr <- seq(0, pi / 2, length.out = n)
+  angles_tl <- seq(pi / 2, pi, length.out = n)
+  angles_bl <- seq(pi, 3 * pi / 2, length.out = n)
+  angles_br <- seq(3 * pi / 2, 2 * pi, length.out = n)
+  
+  tibble(
+    x = c(
+      xmax - r + r * cos(angles_tr),
+      xmin + r + r * cos(angles_tl),
+      xmin + r + r * cos(angles_bl),
+      xmax - r + r * cos(angles_br)
+    ),
+    y = c(
+      ymax - r + r * sin(angles_tr),
+      ymax - r + r * sin(angles_tl),
+      ymin + r + r * sin(angles_bl),
+      ymin + r + r * sin(angles_br)
+    )
+  )
+}
+
+# 1. Top categorical prior P_m bars
+cat_bars <- tibble(
+  xmin = c(4.65, 5.15),
+  xmax = c(4.85, 5.35),
+  ymin = 8.15,
+  ymax = 9.25
+)
+
+# 2. Left and right dashed sub-model boxes
+box_left <- rounded_rect_df(xmin = 1.2, xmax = 5.0, ymin = 2.0, ymax = 6.7, r = 0.45)
+box_right <- rounded_rect_df(xmin = 5.0, xmax = 8.8, ymin = 2.0, ymax = 6.7, r = 0.45)
+
+# 3. Beta density curves inside each sub-model
+x_beta <- seq(0.01, 0.99, length.out = 200)
+beta_left <- tibble(
+  x = 1.7 + x_beta * 2.6,
+  y = 5.0 + dbeta(x_beta, 2, 5) * 0.55
+)
+beta_right <- tibble(
+  x = 5.7 + x_beta * 2.6,
+  y = 5.0 + dbeta(x_beta, 5, 2) * 0.55
+)
+
+# 4. Bernoulli bar charts inside each sub-model
+bern_bars <- tibble(
+  xmin = c(2.35, 3.25, 6.35, 7.25),
+  xmax = c(2.70, 3.70, 6.70, 7.70),
+  ymin = 2.35,
+  ymax = c(3.15, 3.85, 3.15, 3.85)
+)
+
+# Assemble the diagram
+ggplot() +
+  # Top P_m label and categorical bars
+  geom_rect(
+    data = cat_bars,
+    aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+    fill = "#7FB3D5", color = NA
+  ) +
+  annotate("text", x = 5.0, y = 9.55, label = "P[m]", parse = TRUE, size = 5.5) +
+  annotate("text", x = 5.0, y = 7.92, label = "categorical", size = 4.2) +
+  geom_segment(aes(x = 4.0, xend = 6.0, y = 7.72, yend = 7.72), linewidth = 0.5) +
+  
+  # Arrow from categorical distribution to sub-model boxes
+  geom_segment(
+    aes(x = 5.0, xend = 5.0, y = 7.72, yend = 6.78),
+    arrow = arrow(length = unit(0.22, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  annotate("text", x = 4.65, y = 7.25, label = "~", size = 6) +
+  
+  # Dashed boxes for sub-models
+  geom_path(
+    data = box_left, aes(x = x, y = y),
+    linetype = "dashed", linewidth = 0.5, color = "#222222"
+  ) +
+  geom_path(
+    data = box_right, aes(x = x, y = y),
+    linetype = "dashed", linewidth = 0.5, color = "#222222"
+  ) +
+  
+  # Beta distributions (left: A1, B1; right: A2, B2)
+  geom_line(data = beta_left, aes(x = x, y = y), color = "#7FB3D5", linewidth = 1.6) +
+  geom_line(data = beta_right, aes(x = x, y = y), color = "#7FB3D5", linewidth = 1.6) +
+  annotate("text", x = 3.0, y = 6.20, label = "A[1]~','~B[1]", parse = TRUE, size = 4.8) +
+  annotate("text", x = 7.0, y = 6.20, label = "A[2]~','~B[2]", parse = TRUE, size = 4.8) +
+  annotate("text", x = 3.0, y = 4.82, label = "beta", size = 4.2) +
+  annotate("text", x = 7.0, y = 4.82, label = "beta", size = 4.2) +
+  geom_segment(aes(x = 1.7, xend = 4.3, y = 4.62, yend = 4.62), linewidth = 0.5) +
+  geom_segment(aes(x = 5.7, xend = 8.3, y = 4.62, yend = 4.62), linewidth = 0.5) +
+  
+  # Arrows from beta to theta
+  geom_segment(
+    aes(x = 3.0, xend = 3.0, y = 4.62, yend = 4.18),
+    arrow = arrow(length = unit(0.20, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  geom_segment(
+    aes(x = 7.0, xend = 7.0, y = 4.62, yend = 4.18),
+    arrow = arrow(length = unit(0.20, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  annotate("text", x = 2.72, y = 4.40, label = "~", size = 5.8) +
+  annotate("text", x = 6.72, y = 4.40, label = "~", size = 5.8) +
+  annotate("text", x = 3.0, y = 4.02, label = "theta", parse = TRUE, size = 5.0) +
+  annotate("text", x = 7.0, y = 4.02, label = "theta", parse = TRUE, size = 5.0) +
+  
+  # Bernoulli bars
+  geom_rect(
+    data = bern_bars,
+    aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+    fill = "#7FB3D5", color = NA
+  ) +
+  annotate("text", x = 3.0, y = 2.55, label = "Bernoulli", size = 4.2) +
+  annotate("text", x = 7.0, y = 2.55, label = "Bernoulli", size = 4.2) +
+  geom_segment(aes(x = 1.7, xend = 4.3, y = 2.25, yend = 2.25), linewidth = 0.5) +
+  geom_segment(aes(x = 5.7, xend = 8.3, y = 2.25, yend = 2.25), linewidth = 0.5) +
+  
+  # Bottom arrow and observed data y_i
+  geom_segment(
+    aes(x = 5.0, xend = 5.0, y = 2.00, yend = 1.05),
+    arrow = arrow(length = unit(0.24, "cm"), type = "closed"),
+    linewidth = 0.65, color = "#222222"
+  ) +
+  annotate("text", x = 4.62, y = 1.50, label = "~", size = 6) +
+  annotate("text", x = 5.25, y = 1.45, label = "i", fontface = "italic", size = 4.2) +
+  annotate("text", x = 5.0, y = 0.65, label = "y[i]", parse = TRUE, size = 5.5) +
+  
+  coord_equal(xlim = c(0.8, 9.2), ylim = c(0.3, 10.0)) +
+  theme_void() +
+  theme(
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+
+
+
+# Define numerically stable marginal likelihood function p(D | m) using lbeta
+pD <- function(z, N, a, b) {
+  exp(lbeta(z + a, N - z + b) - lbeta(a, b))
+}
+
+# Observed data: 6 heads in 9 flips
+z <- 6
+N <- 9
+
+# Prior hyperparameters for the two coin factories (Kruschke Chapter 10 example)
+# Model 1 (tail-biased factory): mode omega = 0.25, concentration kappa = 12 -> a = 3.5, b = 8.5
+# Model 2 (head-biased factory): mode omega = 0.75, concentration kappa = 12 -> a = 8.5, b = 3.5
+omega_1 <- 0.25
+omega_2 <- 0.75
+kappa <- 12
+
+a1 <- omega_1 * (kappa - 2) + 1
+b1 <- (1 - omega_1) * (kappa - 2) + 1
+
+a2 <- omega_2 * (kappa - 2) + 1
+b2 <- (1 - omega_2) * (kappa - 2) + 1
+
+# Compute marginal likelihoods p(D | m = 1) and p(D | m = 2)
+p_D_given_m1 <- pD(z, N, a1, b1)
+p_D_given_m2 <- pD(z, N, a2, b2)
+
+# Compute Bayes factors
+bf_12 <- p_D_given_m1 / p_D_given_m2
+bf_21 <- 1 / bf_12
+
+# Prior probabilities of the two models
+p_m1 <- 0.5
+p_m2 <- 0.5
+prior_odds_12 <- p_m1 / p_m2
+
+# Posterior odds and posterior model probabilities via algebraic rearrangement
+posterior_odds_12 <- bf_12 * prior_odds_12
+p_m1_given_D <- posterior_odds_12 / (1 + posterior_odds_12)
+p_m2_given_D <- 1 - p_m1_given_D
+
+# Display results matching the textbook values
+cat(sprintf("p(D | m = 1) : %.6f\n", p_D_given_m1))
+cat(sprintf("p(D | m = 2) : %.6f\n", p_D_given_m2))
+cat(sprintf("BF (m=1 vs m=2): %.3f\n", bf_12))
+cat(sprintf("BF (m=2 vs m=1): %.2f\n", bf_21))
+cat(sprintf("p(m = 1 | D)   : %.1f%%\n", p_m1_given_D * 100))
+cat(sprintf("p(m = 2 | D)   : %.1f%%\n", p_m2_given_D * 100))
+
+
+
+
+############################################################################### 
+# Solution by grid approximation
+###############################################################################
+
+
+
+library(tidyverse)
+library(patchwork)
+library(png)
+
+# 1. Grid setup (0 to 1 inclusive) and model parameters (Kruschke Figure 10.3)
+n_grid <- 101
+theta_grid <- seq(0, 1, length.out = n_grid)
+omega_grid <- seq(0, 1, length.out = n_grid)
+d_theta <- theta_grid[2] - theta_grid[1]
+d_omega <- omega_grid[2] - omega_grid[1]
+
+K <- 12
+z <- 6
+N <- 9
+
+# Discrete prior on omega concentrated at 0.25 and 0.75 (50% each)
+idx_w1 <- which.min(abs(omega_grid - 0.25))
+idx_w2 <- which.min(abs(omega_grid - 0.75))
+p_omega <- rep(0, n_grid)
+p_omega[idx_w1] <- 0.5 / d_omega
+p_omega[idx_w2] <- 0.5 / d_omega
+
+# Build joint grid over (theta, omega)
+joint_df <- crossing(
+  tibble(theta = theta_grid),
+  tibble(omega = omega_grid, p_omega = p_omega)
+) %>%
+  mutate(
+    a = omega * (K - 2) + 1,
+    b = (1 - omega) * (K - 2) + 1,
+    prior_cond = dbeta(theta, a, b),
+    prior_joint = prior_cond * p_omega,
+    likelihood = theta^z * (1 - theta)^(N - z),
+    post_unnorm = prior_joint * likelihood
+  )
+
+# Normalize joint posterior so total volume integrates to 1
+evidence <- sum(joint_df$post_unnorm) * d_theta * d_omega
+joint_df <- joint_df %>%
+  mutate(post_joint = post_unnorm / evidence)
+
+# Helper function: render 3D persp() into a temporary PNG and wrap as a ggplot
+make_3d_ggplot <- function(z_vec, main_title, z_lab) {
+  z_mat <- matrix(z_vec, nrow = n_grid, ncol = n_grid, byrow = FALSE)
+  tmp_file <- tempfile(fileext = ".png")
+  
+  png(filename = tmp_file, width = 900, height = 750, res = 150, bg = "white")
+  par(mar = c(1.5, 1.8, 2.2, 0.8))
+  persp(
+    x = theta_grid,
+    y = omega_grid,
+    z = z_mat,
+    theta = -28,
+    phi = 25,
+    expand = 0.65,
+    col = "#9ECAE1",
+    border = "#4292C6",
+    lwd = 0.5,
+    ticktype = "detailed",
+    nticks = 3,
+    cex.axis = 0.7,
+    cex.lab = 0.85,
+    xlab = "theta",
+    ylab = "omega",
+    zlab = z_lab,
+    main = main_title,
+    cex.main = 1.0
+  )
+  dev.off()
+  
+  img_raster <- readPNG(tmp_file)
+  unlink(tmp_file)
+  
+  ggplot() +
+    annotation_raster(img_raster, xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
+    xlim(0, 1) +
+    ylim(0, 1) +
+    coord_fixed() +
+    theme_void() +
+    theme(
+      panel.background = element_rect(fill = "white", color = NA),
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(2, 2, 2, 2)
+    )
+}
+
+p_3d_prior <- make_3d_ggplot(joint_df$prior_joint, "Prior", "prior")
+p_3d_lik   <- make_3d_ggplot(joint_df$likelihood, "Likelihood", "likelihood")
+p_3d_post  <- make_3d_ggplot(joint_df$post_joint, "Posterior", "posterior")
+
+# 2. Marginal distributions
+marg_theta_df <- joint_df %>%
+  group_by(theta) %>%
+  summarise(
+    prior_theta = sum(prior_joint) * d_omega,
+    post_theta = sum(post_joint) * d_omega,
+    .groups = "drop"
+  )
+
+# Scale discrete spike height (prob * 30) to match Kruschke Figure 10.3 axis (0 to 25)
+marg_omega_df <- joint_df %>%
+  group_by(omega) %>%
+  summarise(
+    prob_prior_omega = sum(prior_joint) * d_theta * d_omega,
+    prob_post_omega  = sum(post_joint) * d_theta * d_omega,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    prior_omega_vis = prob_prior_omega * 30,
+    post_omega_vis  = prob_post_omega * 30
+  )
+
+# 3. Conditional slices at omega = 0.25 and omega = 0.75
+cond_df <- crossing(
+  theta = theta_grid,
+  omega_val = c(0.25, 0.75)
+) %>%
+  mutate(
+    a = omega_val * (K - 2) + 1,
+    b = (1 - omega_val) * (K - 2) + 1,
+    prior_slice = dbeta(theta, a, b),
+    post_slice = dbeta(theta, z + a, N - z + b)
+  )
+
+# Common minimal theme with zero-anchored axes
+base_theme <- theme_bw(base_size = 8.5) +
+  theme(
+    panel.grid = element_blank(),
+    plot.title = element_text(face = "bold", size = 9.5, hjust = 0.5),
+    axis.title = element_text(size = 8),
+    axis.text = element_text(size = 7),
+    plot.margin = margin(3, 5, 3, 5)
+  )
+
+scale_x_01 <- scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2), expand = c(0, 0))
+scale_y_01 <- scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2), expand = c(0, 0))
+
+line_col <- "#6BAED6"
+
+# --- PRIOR ROW ---
+p_prior_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = prior_joint)) +
+  geom_contour(color = line_col, bins = 8, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Joint Prior p(theta, omega)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_prior_omega <- ggplot(marg_omega_df, aes(x = prior_omega_vis, y = omega)) +
+  geom_path(color = line_col, linewidth = 0.7) +
+  scale_x_continuous(limits = c(0, 26), breaks = seq(0, 25, 5), expand = c(0, 0)) +
+  scale_y_01 +
+  labs(title = "Marginal p(omega)", x = "Marginal p(omega)", y = expression(omega)) +
+  base_theme
+
+p_prior_theta <- ggplot(marg_theta_df, aes(x = theta, y = prior_theta)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 3.5), expand = c(0, 0)) +
+  labs(title = "Marginal p(theta) [K = 12]", x = expression(theta), y = "Marginal p(theta)") +
+  base_theme
+
+p_prior_s75 <- ggplot(filter(cond_df, omega_val == 0.75), aes(x = theta, y = prior_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.75))) +
+  base_theme
+
+p_prior_s25 <- ggplot(filter(cond_df, omega_val == 0.25), aes(x = theta, y = prior_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.25))) +
+  base_theme
+
+# --- LIKELIHOOD ROW ---
+p_lik_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = likelihood)) +
+  geom_contour(color = line_col, bins = 10, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Likelihood (D: 6 heads, 3 tails)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_lik_text <- ggplot() +
+  annotate("text", x = 0, y = 0.58, label = "Likelihood", hjust = 0, size = 5, fontface = "bold") +
+  annotate("text", x = 0, y = 0.42, label = "D = 6 heads, 3 tails", hjust = 0, size = 3.8) +
+  xlim(0, 1) + ylim(0, 1) +
+  theme_void()
+
+# --- POSTERIOR ROW ---
+p_post_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = post_joint)) +
+  geom_contour(color = line_col, bins = 8, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Joint Posterior p(theta, omega | D)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_post_omega <- ggplot(marg_omega_df, aes(x = post_omega_vis, y = omega)) +
+  geom_path(color = line_col, linewidth = 0.7) +
+  scale_x_continuous(limits = c(0, 26), breaks = seq(0, 25, 5), expand = c(0, 0)) +
+  scale_y_01 +
+  labs(title = "Marginal p(omega | D)", x = "Marginal p(omega | D)", y = expression(omega)) +
+  base_theme
+
+p_post_theta <- ggplot(marg_theta_df, aes(x = theta, y = post_theta)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 3.5), expand = c(0, 0)) +
+  labs(title = "Marginal p(theta | D)", x = expression(theta), y = "Marginal p(theta | D)") +
+  base_theme
+
+p_post_s75 <- ggplot(filter(cond_df, omega_val == 0.75), aes(x = theta, y = post_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.75, D))) +
+  base_theme
+
+p_post_s25 <- ggplot(filter(cond_df, omega_val == 0.25), aes(x = theta, y = post_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.25, D))) +
+  base_theme
+
+# 4. Assemble 3D column + 2D contour/marginal columns into Figure 10.3 layout
+prior_slices <- p_prior_s75 / p_prior_s25
+post_slices  <- p_post_s75 / p_post_s25
+
+prior_block <- (p_3d_prior | (p_prior_joint / p_prior_theta) | (p_prior_omega / prior_slices)) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+lik_block <- (p_3d_lik | p_lik_joint | p_lik_text) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+post_block <- (p_3d_post | (p_post_joint / p_post_theta) | (p_post_omega / post_slices)) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+full_figure <- (prior_block / lik_block / post_block) +
+  plot_layout(heights = c(1.6, 0.9, 1.6))
+
+print(full_figure)
+
+
+
+############################################################################### 
+#10.3.1.1 Implementation with JAGS(manual)
+############################################################################### 
+
+
+
+#1단계: 데이터 및 모델 파라미터 설정
+
+# Set seed for reproducibility
+set.seed(42)
+
+# Observed binary data: 6 successes out of 9 trials
+n_trials <- 9
+n_success <- 6
+y <- c(rep(0, n_trials - n_success), rep(1, n_success))
+
+# Prior hyperparameters in mode (omega) and concentration (kappa) parameterization
+omega <- 0.75
+kappa <- 12
+a_prior <- omega * (kappa - 2) + 1
+b_prior <- (1 - omega) * (kappa - 2) + 1
+
+# Exact analytical marginal likelihood p(D) for Bernoulli-Beta model
+exact_pd <- exp(
+  lbeta(a_prior + n_success, b_prior + (n_trials - n_success)) -
+    lbeta(a_prior, b_prior)
+)
+
+
+#2단계: MCMC 샘플링 (Metropolis-Hastings 직접 구현)
+# Log unnormalized posterior density for Bernoulli likelihood and Beta prior
+log_unnorm_post <- function(theta) {
+  if (any(theta <= 0 | theta >= 1)) {
+    return(rep(-Inf, length(theta)))
+  }
+  log_lik <- n_success * log(theta) + (n_trials - n_success) * log(1 - theta) #likelihood
+  log_pri <- dbeta(theta, shape1 = a_prior, shape2 = b_prior, log = TRUE) #prior
+  log_lik + log_pri
+}
+
+# Metropolis-Hastings sampler on logit scale to respect (0, 1) support
+run_mh_mcmc <- function(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35) {
+  # Transform initial theta to unconstrained logit scale
+  eta_curr <- qlogis(init_theta)
+  theta_curr <- plogis(eta_curr)
+  lp_curr <- log_unnorm_post(theta_curr)
+  
+  chain <- numeric(n_iter)
+  accepted <- 0L
+  
+  for (iter in seq_len(n_iter)) {
+    eta_prop <- rnorm(1, mean = eta_curr, sd = prop_sd)
+    theta_prop <- plogis(eta_prop)
+    lp_prop <- log_unnorm_post(theta_prop)
+    
+    # Include Jacobian term d(plogis(eta))/d(eta) = theta * (1 - theta) in log scale
+    log_jac_prop <- log(theta_prop) + log(1 - theta_prop)
+    log_jac_curr <- log(theta_curr) + log(1 - theta_curr)
+    
+    log_alpha <- (lp_prop + log_jac_prop) - (lp_curr + log_jac_curr)
+    
+    if (log(runif(1)) < log_alpha) {
+      eta_curr <- eta_prop
+      theta_curr <- theta_prop
+      lp_curr <- lp_prop
+      accepted <- accepted + 1L
+    }
+    
+    chain[iter] <- theta_curr
+  }
+  
+  list(
+    samples = chain[(burn_in + 1):n_iter],
+    acceptance_rate = accepted / n_iter
+  )
+}
+
+# Run MCMC and inspect acceptance rate
+mcmc_out <- run_mh_mcmc(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35)
+theta_post <- mcmc_out$samples
+cat("Acceptance rate:", round(mcmc_out$acceptance_rate, 4), "\n")
+
+
+#3단계: 보조 함수 $h(\theta)$ 구성 및 $\frac{1}{p(D)}$ 계산
+# Compute sample mean and standard deviation from posterior draws
+mean_theta <- mean(theta_post)
+sd_theta <- sd(theta_post)
+
+# Match shape parameters (a, b) of Beta density h(theta) to posterior moments
+moment_factor <- (mean_theta * (1 - mean_theta)) / (sd_theta^2) - 1
+a_post <- mean_theta * moment_factor
+b_post <- (1 - mean_theta) * moment_factor
+
+# Evaluate numerator h(theta_i) and denominator likelihood * prior at each draw
+h_vals <- dbeta(theta_post, shape1 = a_post, shape2 = b_post)
+lik_vals <- (theta_post^n_success) * ((1 - theta_post)^(n_trials - n_success))
+prior_vals <- dbeta(theta_post, shape1 = a_prior, shape2 = b_prior)
+
+# Estimate 1 / p(D) via posterior sample average
+one_over_pd <- mean(h_vals / (lik_vals * prior_vals))
+
+
+
+#4단계: 역수 변환으로 주변 우도 $p(D)$ 도출 및 비교
+# Invert 1 / p(D) to obtain marginal likelihood p(D)
+pd_est <- 1 / one_over_pd
+
+# Print comparison between MCMC-based estimate and analytical value
+cat("Estimated p(D):", formatC(pd_est, digits = 6, format = "f"), "\n")
+cat("Exact     p(D):", formatC(exact_pd, digits = 6, format = "f"), "\n")
+
+
+
+#5단계: $\omega = 0.25$ 조건으로 재실행 비교
+# Re-run for omega = 0.25 while keeping data and concentration kappa = 12 fixed
+omega_alt <- 0.25
+a_prior_alt <- omega_alt * (kappa - 2) + 1
+b_prior_alt <- (1 - omega_alt) * (kappa - 2) + 1
+
+exact_pd_alt <- exp(
+  lbeta(a_prior_alt + n_success, b_prior_alt + (n_trials - n_success)) -
+    lbeta(a_prior_alt, b_prior_alt)
+)
+
+log_unnorm_post_alt <- function(theta) {
+  if (any(theta <= 0 | theta >= 1)) {
+    return(rep(-Inf, length(theta)))
+  }
+  log_lik <- n_success * log(theta) + (n_trials - n_success) * log(1 - theta)
+  log_pri <- dbeta(theta, shape1 = a_prior_alt, shape2 = b_prior_alt, log = TRUE)
+  log_lik + log_pri
+}
+
+# Reuse MH sampler with updated log posterior
+run_mh_mcmc_alt <- function(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35) {
+  eta_curr <- qlogis(init_theta)
+  theta_curr <- plogis(eta_curr)
+  lp_curr <- log_unnorm_post_alt(theta_curr)
+  
+  chain <- numeric(n_iter)
+  for (iter in seq_len(n_iter)) {
+    eta_prop <- rnorm(1, mean = eta_curr, sd = prop_sd)
+    theta_prop <- plogis(eta_prop)
+    lp_prop <- log_unnorm_post_alt(theta_prop)
+    
+    log_jac_prop <- log(theta_prop) + log(1 - theta_prop)
+    log_jac_curr <- log(theta_curr) + log(1 - theta_curr)
+    log_alpha <- (lp_prop + log_jac_prop) - (lp_curr + log_jac_curr)
+    
+    if (log(runif(1)) < log_alpha) {
+      eta_curr <- eta_prop
+      theta_curr <- theta_prop
+      lp_curr <- lp_prop
+    }
+    chain[iter] <- theta_curr
+  }
+  chain[(burn_in + 1):n_iter]
+}
+
+theta_post_alt <- run_mh_mcmc_alt()
+mean_alt <- mean(theta_post_alt)
+sd_alt <- sd(theta_post_alt)
+factor_alt <- (mean_alt * (1 - mean_alt)) / (sd_alt^2) - 1
+a_post_alt <- mean_alt * factor_alt
+b_post_alt <- (1 - mean_alt) * factor_alt
+
+h_alt <- dbeta(theta_post_alt, shape1 = a_post_alt, shape2 = b_post_alt)
+lik_alt <- (theta_post_alt^n_success) * ((1 - theta_post_alt)^(n_trials - n_success))
+prior_alt <- dbeta(theta_post_alt, shape1 = a_prior_alt, shape2 = b_prior_alt)
+
+pd_est_alt <- 1 / mean(h_alt / (lik_alt * prior_alt))
+
+cat("Estimated p(D) [omega = 0.25]:", formatC(pd_est_alt, digits = 6, format = "f"), "\n")
+cat("Exact     p(D) [omega = 0.25]:", formatC(exact_pd_alt, digits = 6, format = "f"), "\n")
