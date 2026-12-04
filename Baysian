@@ -7159,3 +7159,1993 @@ pd_est_alt <- 1 / mean(h_alt / (lik_alt * prior_alt))
 
 cat("Estimated p(D) [omega = 0.25]:", formatC(pd_est_alt, digits = 6, format = "f"), "\n")
 cat("Exact     p(D) [omega = 0.25]:", formatC(exact_pd_alt, digits = 6, format = "f"), "\n")
+
+
+
+############################################################################### 
+# Solution by formal analysis
+##############################################################################
+
+
+
+library(tidyverse)
+
+# Helper function to create rounded rectangle coordinates
+rounded_rect_df <- function(xmin, xmax, ymin, ymax, r = 0.25, n = 40) {
+  angles_tr <- seq(0, pi / 2, length.out = n)
+  angles_tl <- seq(pi / 2, pi, length.out = n)
+  angles_bl <- seq(pi, 3 * pi / 2, length.out = n)
+  angles_br <- seq(3 * pi / 2, 2 * pi, length.out = n)
+  
+  tibble(
+    x = c(
+      xmax - r + r * cos(angles_tr),
+      xmin + r + r * cos(angles_tl),
+      xmin + r + r * cos(angles_bl),
+      xmax - r + r * cos(angles_br)
+    ),
+    y = c(
+      ymax - r + r * sin(angles_tr),
+      ymax - r + r * sin(angles_tl),
+      ymin + r + r * sin(angles_bl),
+      ymin + r + r * sin(angles_br)
+    )
+  )
+}
+
+# 1. Top categorical prior P_m bars
+cat_bars <- tibble(
+  xmin = c(4.65, 5.15),
+  xmax = c(4.85, 5.35),
+  ymin = 8.15,
+  ymax = 9.25
+)
+
+# 2. Left and right dashed sub-model boxes
+box_left <- rounded_rect_df(xmin = 1.2, xmax = 5.0, ymin = 2.0, ymax = 6.7, r = 0.45)
+box_right <- rounded_rect_df(xmin = 5.0, xmax = 8.8, ymin = 2.0, ymax = 6.7, r = 0.45)
+
+# 3. Beta density curves inside each sub-model
+x_beta <- seq(0.01, 0.99, length.out = 200)
+beta_left <- tibble(
+  x = 1.7 + x_beta * 2.6,
+  y = 5.0 + dbeta(x_beta, 2, 5) * 0.55
+)
+beta_right <- tibble(
+  x = 5.7 + x_beta * 2.6,
+  y = 5.0 + dbeta(x_beta, 5, 2) * 0.55
+)
+
+# 4. Bernoulli bar charts inside each sub-model
+bern_bars <- tibble(
+  xmin = c(2.35, 3.25, 6.35, 7.25),
+  xmax = c(2.70, 3.70, 6.70, 7.70),
+  ymin = 2.35,
+  ymax = c(3.15, 3.85, 3.15, 3.85)
+)
+
+# Assemble the diagram
+ggplot() +
+  # Top P_m label and categorical bars
+  geom_rect(
+    data = cat_bars,
+    aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+    fill = "#7FB3D5", color = NA
+  ) +
+  annotate("text", x = 5.0, y = 9.55, label = "P[m]", parse = TRUE, size = 5.5) +
+  annotate("text", x = 5.0, y = 7.92, label = "categorical", size = 4.2) +
+  geom_segment(aes(x = 4.0, xend = 6.0, y = 7.72, yend = 7.72), linewidth = 0.5) +
+  
+  # Arrow from categorical distribution to sub-model boxes
+  geom_segment(
+    aes(x = 5.0, xend = 5.0, y = 7.72, yend = 6.78),
+    arrow = arrow(length = unit(0.22, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  annotate("text", x = 4.65, y = 7.25, label = "~", size = 6) +
+  
+  # Dashed boxes for sub-models
+  geom_path(
+    data = box_left, aes(x = x, y = y),
+    linetype = "dashed", linewidth = 0.5, color = "#222222"
+  ) +
+  geom_path(
+    data = box_right, aes(x = x, y = y),
+    linetype = "dashed", linewidth = 0.5, color = "#222222"
+  ) +
+  
+  # Beta distributions (left: A1, B1; right: A2, B2)
+  geom_line(data = beta_left, aes(x = x, y = y), color = "#7FB3D5", linewidth = 1.6) +
+  geom_line(data = beta_right, aes(x = x, y = y), color = "#7FB3D5", linewidth = 1.6) +
+  annotate("text", x = 3.0, y = 6.20, label = "A[1]~','~B[1]", parse = TRUE, size = 4.8) +
+  annotate("text", x = 7.0, y = 6.20, label = "A[2]~','~B[2]", parse = TRUE, size = 4.8) +
+  annotate("text", x = 3.0, y = 4.82, label = "beta", size = 4.2) +
+  annotate("text", x = 7.0, y = 4.82, label = "beta", size = 4.2) +
+  geom_segment(aes(x = 1.7, xend = 4.3, y = 4.62, yend = 4.62), linewidth = 0.5) +
+  geom_segment(aes(x = 5.7, xend = 8.3, y = 4.62, yend = 4.62), linewidth = 0.5) +
+  
+  # Arrows from beta to theta
+  geom_segment(
+    aes(x = 3.0, xend = 3.0, y = 4.62, yend = 4.18),
+    arrow = arrow(length = unit(0.20, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  geom_segment(
+    aes(x = 7.0, xend = 7.0, y = 4.62, yend = 4.18),
+    arrow = arrow(length = unit(0.20, "cm"), type = "closed"),
+    linewidth = 0.55, color = "#222222"
+  ) +
+  annotate("text", x = 2.72, y = 4.40, label = "~", size = 5.8) +
+  annotate("text", x = 6.72, y = 4.40, label = "~", size = 5.8) +
+  annotate("text", x = 3.0, y = 4.02, label = "theta", parse = TRUE, size = 5.0) +
+  annotate("text", x = 7.0, y = 4.02, label = "theta", parse = TRUE, size = 5.0) +
+  
+  # Bernoulli bars
+  geom_rect(
+    data = bern_bars,
+    aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+    fill = "#7FB3D5", color = NA
+  ) +
+  annotate("text", x = 3.0, y = 2.55, label = "Bernoulli", size = 4.2) +
+  annotate("text", x = 7.0, y = 2.55, label = "Bernoulli", size = 4.2) +
+  geom_segment(aes(x = 1.7, xend = 4.3, y = 2.25, yend = 2.25), linewidth = 0.5) +
+  geom_segment(aes(x = 5.7, xend = 8.3, y = 2.25, yend = 2.25), linewidth = 0.5) +
+  
+  # Bottom arrow and observed data y_i
+  geom_segment(
+    aes(x = 5.0, xend = 5.0, y = 2.00, yend = 1.05),
+    arrow = arrow(length = unit(0.24, "cm"), type = "closed"),
+    linewidth = 0.65, color = "#222222"
+  ) +
+  annotate("text", x = 4.62, y = 1.50, label = "~", size = 6) +
+  annotate("text", x = 5.25, y = 1.45, label = "i", fontface = "italic", size = 4.2) +
+  annotate("text", x = 5.0, y = 0.65, label = "y[i]", parse = TRUE, size = 5.5) +
+  
+  coord_equal(xlim = c(0.8, 9.2), ylim = c(0.3, 10.0)) +
+  theme_void() +
+  theme(
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+
+
+
+# Define numerically stable marginal likelihood function p(D | m) using lbeta
+pD <- function(z, N, a, b) {
+  exp(lbeta(z + a, N - z + b) - lbeta(a, b))
+}
+
+# Observed data: 6 heads in 9 flips
+z <- 6
+N <- 9
+
+# Prior hyperparameters for the two coin factories (Kruschke Chapter 10 example)
+# Model 1 (tail-biased factory): mode omega = 0.25, concentration kappa = 12 -> a = 3.5, b = 8.5
+# Model 2 (head-biased factory): mode omega = 0.75, concentration kappa = 12 -> a = 8.5, b = 3.5
+omega_1 <- 0.25
+omega_2 <- 0.75
+kappa <- 12
+
+a1 <- omega_1 * (kappa - 2) + 1
+b1 <- (1 - omega_1) * (kappa - 2) + 1
+
+a2 <- omega_2 * (kappa - 2) + 1
+b2 <- (1 - omega_2) * (kappa - 2) + 1
+
+# Compute marginal likelihoods p(D | m = 1) and p(D | m = 2)
+p_D_given_m1 <- pD(z, N, a1, b1)
+p_D_given_m2 <- pD(z, N, a2, b2)
+
+# Compute Bayes factors
+bf_12 <- p_D_given_m1 / p_D_given_m2
+bf_21 <- 1 / bf_12
+
+# Prior probabilities of the two models
+p_m1 <- 0.5
+p_m2 <- 0.5
+prior_odds_12 <- p_m1 / p_m2
+
+# Posterior odds and posterior model probabilities via algebraic rearrangement
+posterior_odds_12 <- bf_12 * prior_odds_12
+p_m1_given_D <- posterior_odds_12 / (1 + posterior_odds_12)
+p_m2_given_D <- 1 - p_m1_given_D
+
+# Display results matching the textbook values
+cat(sprintf("p(D | m = 1) : %.6f\n", p_D_given_m1))
+cat(sprintf("p(D | m = 2) : %.6f\n", p_D_given_m2))
+cat(sprintf("BF (m=1 vs m=2): %.3f\n", bf_12))
+cat(sprintf("BF (m=2 vs m=1): %.2f\n", bf_21))
+cat(sprintf("p(m = 1 | D)   : %.1f%%\n", p_m1_given_D * 100))
+cat(sprintf("p(m = 2 | D)   : %.1f%%\n", p_m2_given_D * 100))
+
+
+
+
+############################################################################### 
+# Solution by grid approximation
+###############################################################################
+
+
+
+library(tidyverse)
+library(patchwork)
+library(png)
+
+# 1. Grid setup (0 to 1 inclusive) and model parameters (Kruschke Figure 10.3)
+n_grid <- 101
+theta_grid <- seq(0, 1, length.out = n_grid)
+omega_grid <- seq(0, 1, length.out = n_grid)
+d_theta <- theta_grid[2] - theta_grid[1]
+d_omega <- omega_grid[2] - omega_grid[1]
+
+K <- 12
+z <- 6
+N <- 9
+
+# Discrete prior on omega concentrated at 0.25 and 0.75 (50% each)
+idx_w1 <- which.min(abs(omega_grid - 0.25))
+idx_w2 <- which.min(abs(omega_grid - 0.75))
+p_omega <- rep(0, n_grid)
+p_omega[idx_w1] <- 0.5 / d_omega
+p_omega[idx_w2] <- 0.5 / d_omega
+
+# Build joint grid over (theta, omega)
+joint_df <- crossing(
+  tibble(theta = theta_grid),
+  tibble(omega = omega_grid, p_omega = p_omega)
+) %>%
+  mutate(
+    a = omega * (K - 2) + 1,
+    b = (1 - omega) * (K - 2) + 1,
+    prior_cond = dbeta(theta, a, b),
+    prior_joint = prior_cond * p_omega,
+    likelihood = theta^z * (1 - theta)^(N - z),
+    post_unnorm = prior_joint * likelihood
+  )
+
+# Normalize joint posterior so total volume integrates to 1
+evidence <- sum(joint_df$post_unnorm) * d_theta * d_omega
+joint_df <- joint_df %>%
+  mutate(post_joint = post_unnorm / evidence)
+
+# Helper function: render 3D persp() into a temporary PNG and wrap as a ggplot
+make_3d_ggplot <- function(z_vec, main_title, z_lab) {
+  z_mat <- matrix(z_vec, nrow = n_grid, ncol = n_grid, byrow = FALSE)
+  tmp_file <- tempfile(fileext = ".png")
+  
+  png(filename = tmp_file, width = 900, height = 750, res = 150, bg = "white")
+  par(mar = c(1.5, 1.8, 2.2, 0.8))
+  persp(
+    x = theta_grid,
+    y = omega_grid,
+    z = z_mat,
+    theta = -28,
+    phi = 25,
+    expand = 0.65,
+    col = "#9ECAE1",
+    border = "#4292C6",
+    lwd = 0.5,
+    ticktype = "detailed",
+    nticks = 3,
+    cex.axis = 0.7,
+    cex.lab = 0.85,
+    xlab = "theta",
+    ylab = "omega",
+    zlab = z_lab,
+    main = main_title,
+    cex.main = 1.0
+  )
+  dev.off()
+  
+  img_raster <- readPNG(tmp_file)
+  unlink(tmp_file)
+  
+  ggplot() +
+    annotation_raster(img_raster, xmin = 0, xmax = 1, ymin = 0, ymax = 1) +
+    xlim(0, 1) +
+    ylim(0, 1) +
+    coord_fixed() +
+    theme_void() +
+    theme(
+      panel.background = element_rect(fill = "white", color = NA),
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(2, 2, 2, 2)
+    )
+}
+
+p_3d_prior <- make_3d_ggplot(joint_df$prior_joint, "Prior", "prior")
+p_3d_lik   <- make_3d_ggplot(joint_df$likelihood, "Likelihood", "likelihood")
+p_3d_post  <- make_3d_ggplot(joint_df$post_joint, "Posterior", "posterior")
+
+# 2. Marginal distributions
+marg_theta_df <- joint_df %>%
+  group_by(theta) %>%
+  summarise(
+    prior_theta = sum(prior_joint) * d_omega,
+    post_theta = sum(post_joint) * d_omega,
+    .groups = "drop"
+  )
+
+# Scale discrete spike height (prob * 30) to match Kruschke Figure 10.3 axis (0 to 25)
+marg_omega_df <- joint_df %>%
+  group_by(omega) %>%
+  summarise(
+    prob_prior_omega = sum(prior_joint) * d_theta * d_omega,
+    prob_post_omega  = sum(post_joint) * d_theta * d_omega,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    prior_omega_vis = prob_prior_omega * 30,
+    post_omega_vis  = prob_post_omega * 30
+  )
+
+# 3. Conditional slices at omega = 0.25 and omega = 0.75
+cond_df <- crossing(
+  theta = theta_grid,
+  omega_val = c(0.25, 0.75)
+) %>%
+  mutate(
+    a = omega_val * (K - 2) + 1,
+    b = (1 - omega_val) * (K - 2) + 1,
+    prior_slice = dbeta(theta, a, b),
+    post_slice = dbeta(theta, z + a, N - z + b)
+  )
+
+# Common minimal theme with zero-anchored axes
+base_theme <- theme_bw(base_size = 8.5) +
+  theme(
+    panel.grid = element_blank(),
+    plot.title = element_text(face = "bold", size = 9.5, hjust = 0.5),
+    axis.title = element_text(size = 8),
+    axis.text = element_text(size = 7),
+    plot.margin = margin(3, 5, 3, 5)
+  )
+
+scale_x_01 <- scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2), expand = c(0, 0))
+scale_y_01 <- scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2), expand = c(0, 0))
+
+line_col <- "#6BAED6"
+
+# --- PRIOR ROW ---
+p_prior_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = prior_joint)) +
+  geom_contour(color = line_col, bins = 8, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Joint Prior p(theta, omega)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_prior_omega <- ggplot(marg_omega_df, aes(x = prior_omega_vis, y = omega)) +
+  geom_path(color = line_col, linewidth = 0.7) +
+  scale_x_continuous(limits = c(0, 26), breaks = seq(0, 25, 5), expand = c(0, 0)) +
+  scale_y_01 +
+  labs(title = "Marginal p(omega)", x = "Marginal p(omega)", y = expression(omega)) +
+  base_theme
+
+p_prior_theta <- ggplot(marg_theta_df, aes(x = theta, y = prior_theta)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 3.5), expand = c(0, 0)) +
+  labs(title = "Marginal p(theta) [K = 12]", x = expression(theta), y = "Marginal p(theta)") +
+  base_theme
+
+p_prior_s75 <- ggplot(filter(cond_df, omega_val == 0.75), aes(x = theta, y = prior_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.75))) +
+  base_theme
+
+p_prior_s25 <- ggplot(filter(cond_df, omega_val == 0.25), aes(x = theta, y = prior_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.25))) +
+  base_theme
+
+# --- LIKELIHOOD ROW ---
+p_lik_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = likelihood)) +
+  geom_contour(color = line_col, bins = 10, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Likelihood (D: 6 heads, 3 tails)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_lik_text <- ggplot() +
+  annotate("text", x = 0, y = 0.58, label = "Likelihood", hjust = 0, size = 5, fontface = "bold") +
+  annotate("text", x = 0, y = 0.42, label = "D = 6 heads, 3 tails", hjust = 0, size = 3.8) +
+  xlim(0, 1) + ylim(0, 1) +
+  theme_void()
+
+# --- POSTERIOR ROW ---
+p_post_joint <- ggplot(joint_df, aes(x = theta, y = omega, z = post_joint)) +
+  geom_contour(color = line_col, bins = 8, linewidth = 0.45) +
+  scale_x_01 +
+  scale_y_01 +
+  labs(title = "Joint Posterior p(theta, omega | D)", x = expression(theta), y = expression(omega)) +
+  base_theme
+
+p_post_omega <- ggplot(marg_omega_df, aes(x = post_omega_vis, y = omega)) +
+  geom_path(color = line_col, linewidth = 0.7) +
+  scale_x_continuous(limits = c(0, 26), breaks = seq(0, 25, 5), expand = c(0, 0)) +
+  scale_y_01 +
+  labs(title = "Marginal p(omega | D)", x = "Marginal p(omega | D)", y = expression(omega)) +
+  base_theme
+
+p_post_theta <- ggplot(marg_theta_df, aes(x = theta, y = post_theta)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 3.5), expand = c(0, 0)) +
+  labs(title = "Marginal p(theta | D)", x = expression(theta), y = "Marginal p(theta | D)") +
+  base_theme
+
+p_post_s75 <- ggplot(filter(cond_df, omega_val == 0.75), aes(x = theta, y = post_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.75, D))) +
+  base_theme
+
+p_post_s25 <- ggplot(filter(cond_df, omega_val == 0.25), aes(x = theta, y = post_slice)) +
+  geom_line(color = line_col, linewidth = 0.7) +
+  scale_x_01 +
+  scale_y_continuous(limits = c(0, 4.2), expand = c(0, 0)) +
+  labs(x = expression(theta), y = expression(p(theta ~ "|" ~ omega == 0.25, D))) +
+  base_theme
+
+# 4. Assemble 3D column + 2D contour/marginal columns into Figure 10.3 layout
+prior_slices <- p_prior_s75 / p_prior_s25
+post_slices  <- p_post_s75 / p_post_s25
+
+prior_block <- (p_3d_prior | (p_prior_joint / p_prior_theta) | (p_prior_omega / prior_slices)) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+lik_block <- (p_3d_lik | p_lik_joint | p_lik_text) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+post_block <- (p_3d_post | (p_post_joint / p_post_theta) | (p_post_omega / post_slices)) +
+  plot_layout(widths = c(0.85, 1, 1))
+
+full_figure <- (prior_block / lik_block / post_block) +
+  plot_layout(heights = c(1.6, 0.9, 1.6))
+
+print(full_figure)
+
+
+
+############################################################################### 
+#10.3.1.1 Implementation with JAGS(manual)
+############################################################################### 
+
+
+
+#1단계: 데이터 및 모델 파라미터 설정
+
+# Set seed for reproducibility
+set.seed(42)
+
+# Observed binary data: 6 successes out of 9 trials
+n_trials <- 9
+n_success <- 6
+y <- c(rep(0, n_trials - n_success), rep(1, n_success))
+
+# Prior hyperparameters in mode (omega) and concentration (kappa) parameterization
+omega <- 0.75
+kappa <- 12
+a_prior <- omega * (kappa - 2) + 1
+b_prior <- (1 - omega) * (kappa - 2) + 1
+
+# Exact analytical marginal likelihood p(D) for Bernoulli-Beta model
+exact_pd <- exp(
+  lbeta(a_prior + n_success, b_prior + (n_trials - n_success)) -
+    lbeta(a_prior, b_prior)
+)
+
+
+#2단계: MCMC 샘플링 (Metropolis-Hastings 직접 구현)
+# Log unnormalized posterior density for Bernoulli likelihood and Beta prior
+log_unnorm_post <- function(theta) {
+  if (any(theta <= 0 | theta >= 1)) {
+    return(rep(-Inf, length(theta)))
+  }
+  log_lik <- n_success * log(theta) + (n_trials - n_success) * log(1 - theta) #likelihood
+  log_pri <- dbeta(theta, shape1 = a_prior, shape2 = b_prior, log = TRUE) #prior
+  log_lik + log_pri
+}
+
+# Metropolis-Hastings sampler on logit scale to respect (0, 1) support
+run_mh_mcmc <- function(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35) {
+  # Transform initial theta to unconstrained logit scale
+  eta_curr <- qlogis(init_theta)
+  theta_curr <- plogis(eta_curr)
+  lp_curr <- log_unnorm_post(theta_curr)
+  
+  chain <- numeric(n_iter)
+  accepted <- 0L
+  
+  for (iter in seq_len(n_iter)) {
+    eta_prop <- rnorm(1, mean = eta_curr, sd = prop_sd)
+    theta_prop <- plogis(eta_prop)
+    lp_prop <- log_unnorm_post(theta_prop)
+    
+    # Include Jacobian term d(plogis(eta))/d(eta) = theta * (1 - theta) in log scale
+    log_jac_prop <- log(theta_prop) + log(1 - theta_prop)
+    log_jac_curr <- log(theta_curr) + log(1 - theta_curr)
+    
+    log_alpha <- (lp_prop + log_jac_prop) - (lp_curr + log_jac_curr)
+    
+    if (log(runif(1)) < log_alpha) {
+      eta_curr <- eta_prop
+      theta_curr <- theta_prop
+      lp_curr <- lp_prop
+      accepted <- accepted + 1L
+    }
+    
+    chain[iter] <- theta_curr
+  }
+  
+  list(
+    samples = chain[(burn_in + 1):n_iter],
+    acceptance_rate = accepted / n_iter
+  )
+}
+
+# Run MCMC and inspect acceptance rate
+mcmc_out <- run_mh_mcmc(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35)
+theta_post <- mcmc_out$samples
+cat("Acceptance rate:", round(mcmc_out$acceptance_rate, 4), "\n")
+
+
+#3단계: 보조 함수 $h(\theta)$ 구성 및 $\frac{1}{p(D)}$ 계산
+# Compute sample mean and standard deviation from posterior draws
+mean_theta <- mean(theta_post)
+sd_theta <- sd(theta_post)
+
+# Match shape parameters (a, b) of Beta density h(theta) to posterior moments
+moment_factor <- (mean_theta * (1 - mean_theta)) / (sd_theta^2) - 1
+a_post <- mean_theta * moment_factor
+b_post <- (1 - mean_theta) * moment_factor
+
+# Evaluate numerator h(theta_i) and denominator likelihood * prior at each draw
+h_vals <- dbeta(theta_post, shape1 = a_post, shape2 = b_post)
+lik_vals <- (theta_post^n_success) * ((1 - theta_post)^(n_trials - n_success))
+prior_vals <- dbeta(theta_post, shape1 = a_prior, shape2 = b_prior)
+
+# Estimate 1 / p(D) via posterior sample average
+one_over_pd <- mean(h_vals / (lik_vals * prior_vals))
+
+
+
+#4단계: 역수 변환으로 주변 우도 $p(D)$ 도출 및 비교
+# Invert 1 / p(D) to obtain marginal likelihood p(D)
+pd_est <- 1 / one_over_pd
+
+# Print comparison between MCMC-based estimate and analytical value
+cat("Estimated p(D):", formatC(pd_est, digits = 6, format = "f"), "\n")
+cat("Exact     p(D):", formatC(exact_pd, digits = 6, format = "f"), "\n")
+
+
+
+#5단계: $\omega = 0.25$ 조건으로 재실행 비교
+# Re-run for omega = 0.25 while keeping data and concentration kappa = 12 fixed
+omega_alt <- 0.25
+a_prior_alt <- omega_alt * (kappa - 2) + 1
+b_prior_alt <- (1 - omega_alt) * (kappa - 2) + 1
+
+exact_pd_alt <- exp(
+  lbeta(a_prior_alt + n_success, b_prior_alt + (n_trials - n_success)) -
+    lbeta(a_prior_alt, b_prior_alt)
+)
+
+log_unnorm_post_alt <- function(theta) {
+  if (any(theta <= 0 | theta >= 1)) {
+    return(rep(-Inf, length(theta)))
+  }
+  log_lik <- n_success * log(theta) + (n_trials - n_success) * log(1 - theta)
+  log_pri <- dbeta(theta, shape1 = a_prior_alt, shape2 = b_prior_alt, log = TRUE)
+  log_lik + log_pri
+}
+
+# Reuse MH sampler with updated log posterior
+run_mh_mcmc_alt <- function(n_iter = 12000, burn_in = 2000, init_theta = 0.5, prop_sd = 0.35) {
+  eta_curr <- qlogis(init_theta)
+  theta_curr <- plogis(eta_curr)
+  lp_curr <- log_unnorm_post_alt(theta_curr)
+  
+  chain <- numeric(n_iter)
+  for (iter in seq_len(n_iter)) {
+    eta_prop <- rnorm(1, mean = eta_curr, sd = prop_sd)
+    theta_prop <- plogis(eta_prop)
+    lp_prop <- log_unnorm_post_alt(theta_prop)
+    
+    log_jac_prop <- log(theta_prop) + log(1 - theta_prop)
+    log_jac_curr <- log(theta_curr) + log(1 - theta_curr)
+    log_alpha <- (lp_prop + log_jac_prop) - (lp_curr + log_jac_curr)
+    
+    if (log(runif(1)) < log_alpha) {
+      eta_curr <- eta_prop
+      theta_curr <- theta_prop
+      lp_curr <- lp_prop
+    }
+    chain[iter] <- theta_curr
+  }
+  chain[(burn_in + 1):n_iter]
+}
+
+theta_post_alt <- run_mh_mcmc_alt()
+mean_alt <- mean(theta_post_alt)
+sd_alt <- sd(theta_post_alt)
+factor_alt <- (mean_alt * (1 - mean_alt)) / (sd_alt^2) - 1
+a_post_alt <- mean_alt * factor_alt
+b_post_alt <- (1 - mean_alt) * factor_alt
+
+h_alt <- dbeta(theta_post_alt, shape1 = a_post_alt, shape2 = b_post_alt)
+lik_alt <- (theta_post_alt^n_success) * ((1 - theta_post_alt)^(n_trials - n_success))
+prior_alt <- dbeta(theta_post_alt, shape1 = a_prior_alt, shape2 = b_prior_alt)
+
+pd_est_alt <- 1 / mean(h_alt / (lik_alt * prior_alt))
+
+cat("Estimated p(D) [omega = 0.25]:", formatC(pd_est_alt, digits = 6, format = "f"), "\n")
+cat("Exact     p(D) [omega = 0.25]:", formatC(exact_pd_alt, digits = 6, format = "f"), "\n")
+
+
+
+############################################################################### 
+#10.4
+############################################################################### 
+
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+# Helper function to compute the 95% Highest Density Interval (HDI) from a numeric vector
+calc_hdi <- function(samples, cred_mass = 0.95) {
+  sorted_samples <- sort(samples)
+  n <- length(sorted_samples)
+  ci_width <- floor(cred_mass * n)
+  n_intervals <- n - ci_width
+  interval_widths <- sorted_samples[(ci_width + 1):n] - sorted_samples[1:n_intervals]
+  min_idx <- which.min(interval_widths)
+  c(lower = sorted_samples[min_idx], upper = sorted_samples[min_idx + ci_width])
+}
+
+# Helper function to compute the empirical density mode
+calc_mode <- function(samples) {
+  dens <- density(samples, from = 0, to = 1, n = 512)
+  dens$x[which.max(dens$y)]
+}
+
+# Define the JAGS model specification for hierarchical model comparison
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    y[i] ~ dbern( theta )
+  }
+  theta ~ dbeta( omega[m] * (kappa - 2) + 1 , (1 - omega[m]) * (kappa - 2) + 1 )
+  omega[1] <- .25
+  omega[2] <- .75
+  kappa <- 12
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- .5
+  mPriorProb[2] <- .5
+}
+"
+
+# Write model specification to a temporary file
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Set parameters for MCMC sampling
+n_chains <- 3
+n_adapt <- 1000
+n_burnin <- 2000
+n_iter <- 15000
+
+# 1. Prior simulation (empty data set D: N = 0, y = numeric(0))
+set.seed(123)
+prior_data <- list(
+  y = numeric(0),
+  N = 0
+)
+
+prior_jags <- jags.model(
+  file = model_file,
+  data = prior_data,
+  n.chains = n_chains,
+  n.adapt = n_adapt,
+  quiet = TRUE
+)
+update(prior_jags, n.iter = n_burnin, progress.bar = "none")
+prior_coda <- coda.samples(
+  model = prior_jags,
+  variable.names = c("theta", "m"),
+  n.iter = n_iter,
+  progress.bar = "none"
+)
+prior_df <- as.data.frame(as.matrix(prior_coda)) %>%
+  mutate(m = as.integer(round(m)))
+
+# 2. Posterior simulation (example dataset favoring model 2: e.g., 14 heads out of 20 flips)
+post_data <- list(
+  y = c(rep(1, 14), rep(0, 6)),
+  N = 20
+)
+
+post_jags <- jags.model(
+  file = model_file,
+  data = post_data,
+  n.chains = n_chains,
+  n.adapt = n_adapt,
+  quiet = TRUE
+)
+update(post_jags, n.iter = n_burnin, progress.bar = "none")
+post_coda <- coda.samples(
+  model = post_jags,
+  variable.names = c("theta", "m"),
+  n.iter = n_iter,
+  progress.bar = "none"
+)
+post_df <- as.data.frame(as.matrix(post_coda)) %>%
+  mutate(m = as.integer(round(m)))
+
+# Summarize model probabilities and conditional theta statistics
+summarize_comp <- function(df, label) {
+  p_m1 <- mean(df$m == 1)
+  p_m2 <- mean(df$m == 2)
+  mean_m <- mean(df$m)
+  
+  th_m1 <- df$theta[df$m == 1]
+  th_m2 <- df$theta[df$m == 2]
+  
+  hdi_m1 <- calc_hdi(th_m1)
+  hdi_m2 <- calc_hdi(th_m2)
+  
+  cat(sprintf("=== %s ===\n", label))
+  cat(sprintf("p(m=1) = %.3f | p(m=2) = %.3f | mean(m) = %.2f\n", p_m1, p_m2, mean_m))
+  cat(sprintf(
+    "m=1: mode = %.3f, 95%% HDI = [%.3f, %.3f] (n = %d)\n",
+    calc_mode(th_m1), hdi_m1["lower"], hdi_m1["upper"], length(th_m1)
+  ))
+  cat(sprintf(
+    "m=2: mode = %.3f, 95%% HDI = [%.3f, %.3f] (n = %d)\n\n",
+    calc_mode(th_m2), hdi_m2["lower"], hdi_m2["upper"], length(th_m2)
+  ))
+}
+
+summarize_comp(prior_df, "Prior (No Data)")
+summarize_comp(post_df, "Posterior (With Data)")
+
+# Helper function to build a 3-panel frame similar to Figure 10.4
+make_frame_plot <- function(df, frame_title) {
+  p_m1 <- mean(df$m == 1)
+  p_m2 <- mean(df$m == 2)
+  mean_m <- mean(df$m)
+  
+  m_bar_df <- data.frame(
+    m = factor(c(1, 2)),
+    prob = c(p_m1, p_m2)
+  )
+  
+  p_index <- ggplot(m_bar_df, aes(x = m, y = prob)) +
+    geom_col(fill = "#5B9BD5", width = 0.35) +
+    scale_y_continuous(limits = c(0, 1.05), expand = c(0, 0)) +
+    annotate("text", x = 1.5, y = 0.88, label = sprintf("mean = %.2f", mean_m), size = 3.5) +
+    labs(title = "Model Index", x = "m", y = NULL) +
+    theme_minimal(base_size = 11) +
+    theme(
+      panel.grid = element_blank(),
+      axis.line.x = element_line(color = "black"),
+      axis.ticks.x = element_line(color = "black"),
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      plot.title = element_text(hjust = 0.5, face = "bold", size = 11)
+    )
+  
+  make_theta_panel <- function(sub_m, p_val) {
+    sub_th <- df$theta[df$m == sub_m]
+    md <- calc_mode(sub_th)
+    hdi <- calc_hdi(sub_th)
+    max_dens <- max(density(sub_th, from = 0, to = 1)$y)
+    
+    # Clamp label x-positions safely inside [0.06, 0.94] to avoid clipping
+    x_lower <- max(hdi["lower"], 0.08)
+    x_upper <- min(hdi["upper"], 0.92)
+    x_mid <- min(max(mean(hdi), 0.12), 0.88)
+    x_mode <- min(max(md, 0.12), 0.88)
+    
+    ggplot(data.frame(theta = sub_th), aes(x = theta)) +
+      geom_histogram(
+        aes(y = after_stat(density)),
+        bins = 40,
+        boundary = 0,
+        closed = "left",
+        fill = "#5B9BD5",
+        color = "white",
+        linewidth = 0.2
+      ) +
+      annotate(
+        "segment",
+        x = hdi["lower"],
+        xend = hdi["upper"],
+        y = max_dens * 0.08,
+        yend = max_dens * 0.08,
+        color = "black",
+        linewidth = 1.1
+      ) +
+      annotate("text", x = x_mid, y = max_dens * 0.22, label = "95% HDI", size = 3.2) +
+      annotate("text", x = x_lower, y = max_dens * 0.22, label = sprintf("%.3f", hdi["lower"]), size = 3.0) +
+      annotate("text", x = x_upper, y = max_dens * 0.22, label = sprintf("%.3f", hdi["upper"]), size = 3.0) +
+      annotate("text", x = x_mode, y = max_dens * 0.92, label = sprintf("mode = %.3f", md), size = 3.2) +
+      scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2), expand = c(0.01, 0.01)) +
+      labs(
+        title = sprintf("theta when m=%d ; p(m=%d|D) = %.3f", sub_m, sub_m, p_val),
+        x = "theta",
+        y = NULL
+      ) +
+      theme_minimal(base_size = 10) +
+      theme(
+        panel.grid = element_blank(),
+        axis.line.x = element_line(color = "black"),
+        axis.ticks.x = element_line(color = "black"),
+        axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        plot.title = element_text(hjust = 0.5, size = 10)
+      )
+  }
+  
+  p_th1 <- make_theta_panel(1, p_m1)
+  p_th2 <- make_theta_panel(2, p_m2)
+  
+  (p_index | (p_th1 / p_th2)) +
+    plot_layout(widths = c(1, 2.2)) +
+    plot_annotation(
+      title = frame_title,
+      theme = theme(plot.title = element_text(face = "bold", size = 12))
+    )
+}
+
+# Combine prior (top) and posterior (bottom) frames
+fig_10_4 <- (
+  make_frame_plot(prior_df, "Prior Distribution (Empty Data D)") /
+    make_frame_plot(post_df, "Posterior Distribution (With Data D)")
+)
+
+print(fig_10_4)
+
+
+
+
+############################################################################### 
+#10.5
+############################################################################### 
+
+
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+# Compute Highest Density Interval (HDI) from posterior samples
+calc_hdi <- function(samples, cred_mass = 0.95) {
+  sorted_samples <- sort(samples)
+  n <- length(sorted_samples)
+  ci_width <- floor(cred_mass * n)
+  n_intervals <- n - ci_width
+  interval_widths <- sorted_samples[(ci_width + 1):n] - sorted_samples[1:n_intervals]
+  min_idx <- which.min(interval_widths)
+  c(lower = sorted_samples[min_idx], upper = sorted_samples[min_idx + ci_width])
+}
+
+# Compute empirical density mode on [0, 1]
+calc_mode <- function(samples, from = 0, to = 1) {
+  dens <- density(samples, from = from, to = to, n = 512)
+  dens$x[which.max(dens$y)]
+}
+
+# Compute Gelman-Rubin shrink factor (median and 97.5% quantile) along chain progress
+calc_shrink_trajectory <- function(mcmc_list, var_name = "m", start_iter = 2000) {
+  n_iter <- nrow(mcmc_list[[1]])
+  iters <- seq(from = start_iter, to = n_iter, by = 100)
+  
+  res <- lapply(iters, function(k) {
+    sub_list <- mcmc.list(lapply(mcmc_list, function(ch) {
+      mcmc(ch[seq_len(k), var_name, drop = FALSE])
+    }))
+    gd <- gelman.diag(sub_list, autoburnin = FALSE)$psrf
+    data.frame(
+      iter = k,
+      median = gd[1, "Point est."],
+      upper_975 = gd[1, "Upper C.I."]
+    )
+  })
+  
+  bind_rows(res)
+}
+
+# Define hierarchical JAGS model with model index m and pseudo-prior indexing
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    y[i] ~ dbern( theta )
+  }
+  theta <- equals(m, 1) * theta1 + equals(m, 2) * theta2
+
+  theta1 ~ dbeta( omega1[m] * (kappa1[m] - 2) + 1 , (1 - omega1[m]) * (kappa1[m] - 2) + 1 )
+  theta2 ~ dbeta( omega2[m] * (kappa2[m] - 2) + 1 , (1 - omega2[m]) * (kappa2[m] - 2) + 1 )
+
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+}
+"
+
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Observed data: z = 17 heads in N = 30 coin flips
+y_data <- c(rep(1, 17), rep(0, 13))
+n_total <- length(y_data)
+
+# Figure 10.5 data list: pseudo-priors set equal to true priors
+model_data_fig10_5 <- list(
+  y = y_data,
+  N = n_total,
+  omega1 = c(0.10, 0.10),
+  kappa1 = c(20, 20),
+  omega2 = c(0.90, 0.90),
+  kappa2 = c(20, 20)
+)
+
+set.seed(123)
+n_chains <- 3
+n_adapt <- 1000
+n_burnin <- 1000
+n_iter <- 5000
+
+jags_mod <- jags.model(
+  file = model_file,
+  data = model_data_fig10_5,
+  n.chains = n_chains,
+  n.adapt = n_adapt,
+  quiet = TRUE
+)
+update(jags_mod, n.iter = n_burnin, progress.bar = "none")
+
+coda_samples <- coda.samples(
+  model = jags_mod,
+  variable.names = c("m", "theta1", "theta2"),
+  n.iter = n_iter,
+  progress.bar = "none"
+)
+
+# Combine posterior draws across chains into a tidy data frame
+samples_df <- bind_rows(lapply(seq_along(coda_samples), function(ch_idx) {
+  mat <- as.matrix(coda_samples[[ch_idx]])
+  data.frame(
+    chain = factor(ch_idx),
+    iter = seq_len(nrow(mat)),
+    m = as.integer(round(mat[, "m"])),
+    theta1 = mat[, "theta1"],
+    theta2 = mat[, "theta2"]
+  )
+}))
+
+# Compute MCMC diagnostics for model index m
+m_chains <- mcmc.list(lapply(coda_samples, function(ch) {
+  mcmc(round(ch[, "m", drop = FALSE]))
+}))
+ess_m <- effectiveSize(m_chains)[1]
+mcse_m <- sd(samples_df$m) / sqrt(ess_m)
+shrink_df <- calc_shrink_trajectory(m_chains, var_name = "m", start_iter = 2000)
+
+# Compute lag autocorrelation for each chain
+max_lag <- 33
+acf_df <- bind_rows(lapply(seq_along(m_chains), function(ch_idx) {
+  vals <- as.numeric(m_chains[[ch_idx]][, 1])
+  acf_vals <- sapply(0:max_lag, function(lag_k) {
+    if (lag_k == 0) return(1)
+    cor(vals[seq_len(length(vals) - lag_k)], vals[(lag_k + 1):length(vals)])
+  })
+  data.frame(
+    chain = factor(ch_idx),
+    lag = 0:max_lag,
+    acf = acf_vals
+  )
+}))
+
+# Top 2x2 diagnostic panels for m
+chain_colors <- c("1" = "#1B6CA8", "2" = "#000000", "3" = "#8ECAE6")
+
+p_trace <- ggplot(
+  filter(samples_df, iter >= 2000, iter <= 4500),
+  aes(x = iter, y = m, color = chain, linetype = chain)
+) +
+  geom_line(linewidth = 0.45, alpha = 0.85) +
+  scale_color_manual(values = chain_colors) +
+  scale_y_continuous(limits = c(1.0, 2.0), breaks = c(1.0, 1.4, 1.8)) +
+  labs(title = NULL, x = "Iterations", y = "Param. Value") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_acf <- ggplot(acf_df, aes(x = lag, y = acf, color = chain)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black", linewidth = 0.4) +
+  geom_line(linewidth = 0.5) +
+  geom_point(size = 1.1) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(breaks = seq(0, 30, by = 5)) +
+  scale_y_continuous(limits = c(-0.05, 1.0), breaks = c(0, 0.4, 0.8)) +
+  annotate("text", x = 23, y = 0.92, label = sprintf("ESS = %.1f", ess_m), size = 3.0) +
+  labs(title = NULL, x = "Lag", y = "Autocorrelation") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_shrink <- ggplot(shrink_df, aes(x = iter)) +
+  geom_line(aes(y = median, color = "median", linetype = "median"), linewidth = 0.6) +
+  geom_line(aes(y = upper_975, color = "97.5%", linetype = "97.5%"), linewidth = 0.6) +
+  scale_color_manual(values = c("median" = "#5B9BD5", "97.5%" = "black")) +
+  scale_linetype_manual(values = c("median" = "solid", "97.5%" = "dashed")) +
+  scale_y_continuous(limits = c(1.0, 1.8), breaks = c(1.0, 1.2, 1.4, 1.6, 1.8)) +
+  labs(title = NULL, x = "last iteration in chain", y = "shrink factor", color = NULL, linetype = NULL) +
+  theme_classic(base_size = 9) +
+  theme(
+    legend.position = c(0.82, 0.78),
+    legend.background = element_blank(),
+    legend.key.size = unit(0.4, "cm"),
+    legend.text = element_text(size = 7.5)
+  )
+
+m_hdi <- calc_hdi(samples_df$m)
+p_dens_m <- ggplot(samples_df, aes(x = m)) +
+  geom_density(aes(color = chain, linetype = chain), linewidth = 0.5, adjust = 1.5) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.25, yend = 0.25, linewidth = 0.9) +
+  annotate("text", x = mean(m_hdi), y = 0.75, label = "95% HDI", size = 2.8) +
+  annotate("text", x = 2.05, y = 5.5, label = sprintf("MCSE =\n%.4f", mcse_m), size = 2.8, hjust = 0.5) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(limits = c(0.7, 2.3), breaks = seq(0.8, 2.2, by = 0.2)) +
+  labs(title = NULL, x = "Param. Value", y = "Density") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+top_diag <- wrap_plots(p_trace, p_acf, p_shrink, p_dens_m, ncol = 2)
+
+# Middle panel: posterior probabilities of model index m
+p_m1 <- mean(samples_df$m == 1)
+p_m2 <- mean(samples_df$m == 2)
+mean_m <- mean(samples_df$m)
+m_bar_df <- data.frame(m = c(1, 2), prob = c(p_m1, p_m2))
+
+p_model_bar <- ggplot(m_bar_df, aes(x = m, y = prob)) +
+  geom_col(fill = "#5B9BD5", width = 0.16) +
+  geom_text(aes(label = m), vjust = 1.5, color = "black", size = 3.0) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.05, yend = 0.05, linewidth = 1.0) +
+  annotate("text", x = 1.5, y = 0.22, label = "95% HDI", size = 3.0) +
+  annotate("text", x = 1.85, y = max(p_m1, p_m2) * 0.95, label = sprintf("mean = %.2f", mean_m), size = 3.0) +
+  scale_x_continuous(limits = c(0.9, 2.1), breaks = c(1.0, 1.5, 2.0)) +
+  scale_y_continuous(limits = c(0, 1.05), expand = c(0, 0)) +
+  labs(
+    title = sprintf("Model Index. p(m=1|D) =%.3f, p(m=2|D) =%.3f", p_m1, p_m2),
+    x = "m",
+    y = NULL
+  ) +
+  theme_classic(base_size = 9) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 10),
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.line.y = element_blank()
+  )
+
+# Helper to build conditional theta1 / theta2 histogram panels
+make_cond_theta_panel <- function(vec, title_str, x_lab) {
+  md <- calc_mode(vec)
+  hdi <- calc_hdi(vec)
+  max_dens <- max(density(vec, from = 0, to = 1)$y)
+  
+  x_low_lbl <- max(hdi["lower"] - 0.06, 0.08)
+  x_high_lbl <- min(hdi["upper"] + 0.05, 0.92)
+  x_mid_lbl <- min(max(mean(hdi), 0.15), 0.85)
+  x_mode_lbl <- min(max(md, 0.18), 0.82)
+  
+  ggplot(data.frame(val = vec), aes(x = val)) +
+    geom_histogram(
+      aes(y = after_stat(density)),
+      bins = 45,
+      boundary = 0,
+      closed = "left",
+      fill = "#5B9BD5",
+      color = "white",
+      linewidth = 0.15
+    ) +
+    annotate("segment", x = hdi["lower"], xend = hdi["upper"], y = max_dens * 0.04, yend = max_dens * 0.04, linewidth = 1.0) +
+    annotate("text", x = x_mid_lbl, y = max_dens * 0.18, label = "95% HDI", size = 2.8) +
+    annotate("text", x = x_low_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["lower"]), size = 2.6) +
+    annotate("text", x = x_high_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["upper"]), size = 2.6) +
+    annotate("text", x = x_mode_lbl, y = max_dens * 0.90, label = sprintf("mode = %.3f", md), size = 2.8) +
+    scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2), expand = c(0.01, 0.01)) +
+    labs(title = title_str, x = x_lab, y = NULL) +
+    theme_classic(base_size = 9) +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 9.5),
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      axis.line.y = element_blank()
+    )
+}
+
+p_th1_m1 <- make_cond_theta_panel(
+  samples_df$theta1[samples_df$m == 1],
+  "theta1 when m=1 (using true prior)",
+  expression(theta[1])
+)
+p_th2_m1 <- make_cond_theta_panel(
+  samples_df$theta2[samples_df$m == 1],
+  "theta2 when m=1; pseudo-prior",
+  expression(theta[2])
+)
+p_th1_m2 <- make_cond_theta_panel(
+  samples_df$theta1[samples_df$m == 2],
+  "theta1 when m=2; pseudo-prior",
+  expression(theta[1])
+)
+p_th2_m2 <- make_cond_theta_panel(
+  samples_df$theta2[samples_df$m == 2],
+  "theta2 when m=2 (using true prior)",
+  expression(theta[2])
+)
+
+cond_grid <- wrap_plots(p_th1_m1, p_th2_m1, p_th1_m2, p_th2_m2, ncol = 2)
+
+# Combine all three sections vertically
+fig_10_5 <- wrap_plots(top_diag, p_model_bar, cond_grid, ncol = 1, heights = c(2.1, 1.3, 2.2)) +
+  plot_annotation(
+    title = "m",
+    caption = "Figure 10.5 Poor jumping between models when not using pseudopriors; that is, when the implemented pseudoprior is the true prior.",
+    theme = theme(
+      plot.title = element_text(hjust = 0.5, size = 12),
+      plot.caption = element_text(hjust = 0, size = 8.5)
+    )
+  )
+
+print(fig_10_5)
+
+
+
+############################################################################### 
+#10.6
+############################################################################### 
+
+
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+# Compute Highest Density Interval (HDI) from posterior samples
+calc_hdi <- function(samples, cred_mass = 0.95) {
+  sorted_samples <- sort(samples)
+  n <- length(sorted_samples)
+  ci_width <- floor(cred_mass * n)
+  n_intervals <- n - ci_width
+  interval_widths <- sorted_samples[(ci_width + 1):n] - sorted_samples[1:n_intervals]
+  min_idx <- which.min(interval_widths)
+  c(lower = sorted_samples[min_idx], upper = sorted_samples[min_idx + ci_width])
+}
+
+# Compute empirical density mode on [0, 1]
+calc_mode <- function(samples, from = 0, to = 1) {
+  dens <- density(samples, from = from, to = to, n = 512)
+  dens$x[which.max(dens$y)]
+}
+
+# Compute Gelman-Rubin shrink factor (median and 97.5% quantile) along chain progress
+calc_shrink_trajectory <- function(mcmc_list, var_name = "m", start_iter = 2000) {
+  n_iter <- nrow(mcmc_list[[1]])
+  iters <- seq(from = start_iter, to = n_iter, by = 100)
+  
+  res <- lapply(iters, function(k) {
+    sub_list <- mcmc.list(lapply(mcmc_list, function(ch) {
+      mcmc(ch[seq_len(k), var_name, drop = FALSE])
+    }))
+    gd <- gelman.diag(sub_list, autoburnin = FALSE)$psrf
+    data.frame(
+      iter = k,
+      median = gd[1, "Point est."],
+      upper_975 = gd[1, "Upper C.I."]
+    )
+  })
+  
+  bind_rows(res)
+}
+
+# Define hierarchical JAGS model with model index m and pseudo-prior indexing
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    y[i] ~ dbern( theta )
+  }
+  theta <- equals(m, 1) * theta1 + equals(m, 2) * theta2
+
+  theta1 ~ dbeta( omega1[m] * (kappa1[m] - 2) + 1 , (1 - omega1[m]) * (kappa1[m] - 2) + 1 )
+  theta2 ~ dbeta( omega2[m] * (kappa2[m] - 2) + 1 , (1 - omega2[m]) * (kappa2[m] - 2) + 1 )
+
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+}
+"
+
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Observed data: z = 17 heads in N = 30 coin flips
+y_data <- c(rep(1, 17), rep(0, 13))
+n_total <- length(y_data)
+
+# Figure 10.6 data list: pseudo-priors placed near posterior plausible regions
+# Index [1] is true prior for theta1 and pseudo-prior for theta2
+# Index [2] is pseudo-prior for theta1 and true prior for theta2
+model_data_fig10_6 <- list(
+  y = y_data,
+  N = n_total,
+  omega1 = c(0.10, 0.40),
+  kappa1 = c(20, 50),
+  omega2 = c(0.70, 0.90),
+  kappa2 = c(50, 20)
+)
+
+set.seed(123)
+n_chains <- 3
+n_adapt <- 1000
+n_burnin <- 1000
+n_iter <- 5000
+
+jags_mod <- jags.model(
+  file = model_file,
+  data = model_data_fig10_6,
+  n.chains = n_chains,
+  n.adapt = n_adapt,
+  quiet = TRUE
+)
+update(jags_mod, n.iter = n_burnin, progress.bar = "none")
+
+coda_samples <- coda.samples(
+  model = jags_mod,
+  variable.names = c("m", "theta1", "theta2"),
+  n.iter = n_iter,
+  progress.bar = "none"
+)
+
+# Combine posterior draws across chains into a tidy data frame
+samples_df <- bind_rows(lapply(seq_along(coda_samples), function(ch_idx) {
+  mat <- as.matrix(coda_samples[[ch_idx]])
+  data.frame(
+    chain = factor(ch_idx),
+    iter = seq_len(nrow(mat)),
+    m = as.integer(round(mat[, "m"])),
+    theta1 = mat[, "theta1"],
+    theta2 = mat[, "theta2"]
+  )
+}))
+
+# Compute MCMC diagnostics for model index m
+m_chains <- mcmc.list(lapply(coda_samples, function(ch) {
+  mcmc(round(ch[, "m", drop = FALSE]))
+}))
+ess_m <- effectiveSize(m_chains)[1]
+mcse_m <- sd(samples_df$m) / sqrt(ess_m)
+shrink_df <- calc_shrink_trajectory(m_chains, var_name = "m", start_iter = 2000)
+
+# Compute lag autocorrelation for each chain
+max_lag <- 33
+acf_df <- bind_rows(lapply(seq_along(m_chains), function(ch_idx) {
+  vals <- as.numeric(m_chains[[ch_idx]][, 1])
+  acf_vals <- sapply(0:max_lag, function(lag_k) {
+    if (lag_k == 0) return(1)
+    cor(vals[seq_len(length(vals) - lag_k)], vals[(lag_k + 1):length(vals)])
+  })
+  data.frame(
+    chain = factor(ch_idx),
+    lag = 0:max_lag,
+    acf = acf_vals
+  )
+}))
+
+# Top 2x2 diagnostic panels for m
+chain_colors <- c("1" = "#1B6CA8", "2" = "#000000", "3" = "#8ECAE6")
+
+p_trace <- ggplot(
+  filter(samples_df, iter >= 2000, iter <= 4500),
+  aes(x = iter, y = m, color = chain, linetype = chain)
+) +
+  geom_line(linewidth = 0.45, alpha = 0.85) +
+  scale_color_manual(values = chain_colors) +
+  scale_y_continuous(limits = c(1.0, 2.0), breaks = c(1.0, 1.4, 1.8)) +
+  labs(title = NULL, x = "Iterations", y = "Param. Value") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_acf <- ggplot(acf_df, aes(x = lag, y = acf, color = chain)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black", linewidth = 0.4) +
+  geom_line(linewidth = 0.5) +
+  geom_point(size = 1.1) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(breaks = seq(0, 30, by = 5)) +
+  scale_y_continuous(limits = c(-0.05, 1.0), breaks = c(0, 0.4, 0.8)) +
+  annotate("text", x = 23, y = 0.92, label = sprintf("ESS = %.1f", ess_m), size = 3.0) +
+  labs(title = NULL, x = "Lag", y = "Autocorrelation") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_shrink <- ggplot(shrink_df, aes(x = iter)) +
+  geom_line(aes(y = median, color = "median", linetype = "median"), linewidth = 0.6) +
+  geom_line(aes(y = upper_975, color = "97.5%", linetype = "97.5%"), linewidth = 0.6) +
+  scale_color_manual(values = c("median" = "#5B9BD5", "97.5%" = "black")) +
+  scale_linetype_manual(values = c("median" = "solid", "97.5%" = "dashed")) +
+  scale_y_continuous(limits = c(1.0, 1.8), breaks = c(1.0, 1.2, 1.4, 1.6, 1.8)) +
+  labs(title = NULL, x = "last iteration in chain", y = "shrink factor", color = NULL, linetype = NULL) +
+  theme_classic(base_size = 9) +
+  theme(
+    legend.position = c(0.82, 0.78),
+    legend.background = element_blank(),
+    legend.key.size = unit(0.4, "cm"),
+    legend.text = element_text(size = 7.5)
+  )
+
+m_hdi <- calc_hdi(samples_df$m)
+p_dens_m <- ggplot(samples_df, aes(x = m)) +
+  geom_density(aes(color = chain, linetype = chain), linewidth = 0.5, adjust = 1.5) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.25, yend = 0.25, linewidth = 0.9) +
+  annotate("text", x = mean(m_hdi), y = 0.75, label = "95% HDI", size = 2.8) +
+  annotate("text", x = 2.05, y = 5.5, label = sprintf("MCSE =\n%.4f", mcse_m), size = 2.8, hjust = 0.5) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(limits = c(0.7, 2.3), breaks = seq(0.8, 2.2, by = 0.2)) +
+  labs(title = NULL, x = "Param. Value", y = "Density") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+top_diag <- wrap_plots(p_trace, p_acf, p_shrink, p_dens_m, ncol = 2)
+
+# Middle panel: posterior probabilities of model index m
+p_m1 <- mean(samples_df$m == 1)
+p_m2 <- mean(samples_df$m == 2)
+mean_m <- mean(samples_df$m)
+m_bar_df <- data.frame(m = c(1, 2), prob = c(p_m1, p_m2))
+
+p_model_bar <- ggplot(m_bar_df, aes(x = m, y = prob)) +
+  geom_col(fill = "#5B9BD5", width = 0.16) +
+  geom_text(aes(label = m), vjust = 1.5, color = "black", size = 3.0) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.05, yend = 0.05, linewidth = 1.0) +
+  annotate("text", x = 1.5, y = 0.22, label = "95% HDI", size = 3.0) +
+  annotate("text", x = 1.85, y = max(p_m1, p_m2) * 0.95, label = sprintf("mean = %.2f", mean_m), size = 3.0) +
+  scale_x_continuous(limits = c(0.9, 2.1), breaks = c(1.0, 1.5, 2.0)) +
+  scale_y_continuous(limits = c(0, 1.05), expand = c(0, 0)) +
+  labs(
+    title = sprintf("Model Index. p(m=1|D) =%.3f, p(m=2|D) =%.3f", p_m1, p_m2),
+    x = "m",
+    y = NULL
+  ) +
+  theme_classic(base_size = 9) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 10),
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.line.y = element_blank()
+  )
+
+# Helper to build conditional theta1 / theta2 histogram panels
+make_cond_theta_panel <- function(vec, title_str, x_lab) {
+  md <- calc_mode(vec)
+  hdi <- calc_hdi(vec)
+  max_dens <- max(density(vec, from = 0, to = 1)$y)
+  
+  x_low_lbl <- max(hdi["lower"] - 0.06, 0.08)
+  x_high_lbl <- min(hdi["upper"] + 0.05, 0.92)
+  x_mid_lbl <- min(max(mean(hdi), 0.15), 0.85)
+  x_mode_lbl <- min(max(md, 0.18), 0.82)
+  
+  ggplot(data.frame(val = vec), aes(x = val)) +
+    geom_histogram(
+      aes(y = after_stat(density)),
+      bins = 45,
+      boundary = 0,
+      closed = "left",
+      fill = "#5B9BD5",
+      color = "white",
+      linewidth = 0.15
+    ) +
+    annotate("segment", x = hdi["lower"], xend = hdi["upper"], y = max_dens * 0.04, yend = max_dens * 0.04, linewidth = 1.0) +
+    annotate("text", x = x_mid_lbl, y = max_dens * 0.18, label = "95% HDI", size = 2.8) +
+    annotate("text", x = x_low_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["lower"]), size = 2.6) +
+    annotate("text", x = x_high_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["upper"]), size = 2.6) +
+    annotate("text", x = x_mode_lbl, y = max_dens * 0.90, label = sprintf("mode = %.3f", md), size = 2.8) +
+    scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2), expand = c(0.01, 0.01)) +
+    labs(title = title_str, x = x_lab, y = NULL) +
+    theme_classic(base_size = 9) +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 9.5),
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      axis.line.y = element_blank()
+    )
+}
+
+p_th1_m1 <- make_cond_theta_panel(
+  samples_df$theta1[samples_df$m == 1],
+  "theta1 when m=1 (using true prior)",
+  expression(theta[1])
+)
+p_th2_m1 <- make_cond_theta_panel(
+  samples_df$theta2[samples_df$m == 1],
+  "theta2 when m=1; pseudo-prior",
+  expression(theta[2])
+)
+p_th1_m2 <- make_cond_theta_panel(
+  samples_df$theta1[samples_df$m == 2],
+  "theta1 when m=2; pseudo-prior",
+  expression(theta[1])
+)
+p_th2_m2 <- make_cond_theta_panel(
+  samples_df$theta2[samples_df$m == 2],
+  "theta2 when m=2 (using true prior)",
+  expression(theta[2])
+)
+
+cond_grid <- wrap_plots(p_th1_m1, p_th2_m1, p_th1_m2, p_th2_m2, ncol = 2)
+
+# Combine all three sections vertically
+fig_10_6 <- wrap_plots(top_diag, p_model_bar, cond_grid, ncol = 1, heights = c(2.1, 1.3, 2.2)) +
+  plot_annotation(
+    title = "m",
+    caption = "Figure 10.6 Improved jumping between models when using pseudopriors placed near the posterior distributions.",
+    theme = theme(
+      plot.title = element_text(hjust = 0.5, size = 12),
+      plot.caption = element_text(hjust = 0, size = 8.5)
+    )
+  )
+
+print(fig_10_6)
+
+
+
+
+
+############################################################################### 
+#10.3.3. noise
+############################################################################### 
+
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+library(ggplot2)
+library(patchwork)
+
+# Compute Highest Density Interval (HDI) from posterior samples
+calc_hdi <- function(samples, cred_mass = 0.95) {
+  sorted_samples <- sort(samples)
+  n <- length(sorted_samples)
+  ci_width <- floor(cred_mass * n)
+  n_intervals <- n - ci_width
+  interval_widths <- sorted_samples[(ci_width + 1):n] - sorted_samples[1:n_intervals]
+  min_idx <- which.min(interval_widths)
+  c(lower = sorted_samples[min_idx], upper = sorted_samples[min_idx + ci_width])
+}
+
+# Compute empirical density mode on a given support
+calc_mode <- function(samples, from = min(samples), to = max(samples)) {
+  dens <- density(samples, from = from, to = to, n = 512)
+  dens$x[which.max(dens$y)]
+}
+
+# Compute Gelman-Rubin shrink factor (median and 97.5% quantile) along chain progress
+calc_shrink_trajectory <- function(mcmc_list, var_name = "m", start_iter = 2000) {
+  n_iter <- nrow(mcmc_list[[1]])
+  iters <- seq(from = start_iter, to = n_iter, by = 100)
+  
+  res <- lapply(iters, function(k) {
+    sub_list <- mcmc.list(lapply(mcmc_list, function(ch) {
+      mcmc(ch[seq_len(k), var_name, drop = FALSE])
+    }))
+    gd <- gelman.diag(sub_list, autoburnin = FALSE)$psrf
+    data.frame(
+      iter = k,
+      median = gd[1, "Point est."],
+      upper_975 = gd[1, "Upper C.I."]
+    )
+  })
+  
+  bind_rows(res)
+}
+
+# Define JAGS model using the Ones Trick for different noise distributions:
+# m = 1: Log-normal noise with parameters (mu1, tau1)
+# m = 2: Gamma noise with parameters (shape2, rate2)
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    pdf1[i] <- (sqrt(tau1) / (y[i] * sqrt(2 * 3.14159265358979))) *
+               exp(-0.5 * tau1 * pow(log(y[i]) - mu1, 2))
+    pdf2[i] <- (pow(rate2, shape2) / exp(loggam(shape2))) *
+               pow(y[i], shape2 - 1) * exp(-rate2 * y[i])
+
+    spy1[i] <- pdf1[i] / C
+    spy2[i] <- pdf2[i] / C
+    spy[i]  <- equals(m, 1) * spy1[i] + equals(m, 2) * spy2[i]
+    ones[i] ~ dbern( spy[i] )
+  }
+
+  # Pseudo-prior switching for model 1 parameters (log-normal)
+  mu1  ~ dnorm( mu1_mean[m], mu1_prec[m] )
+  tau1 ~ dgamma( tau1_shape[m], tau1_rate[m] )
+
+  # Pseudo-prior switching for model 2 parameters (gamma)
+  shape2 ~ dgamma( shape2_shape[m], shape2_rate[m] )
+  rate2  ~ dgamma( rate2_shape[m], rate2_rate[m] )
+
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+}
+"
+
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Generate positive continuous data from a log-normal distribution
+set.seed(42)
+n_total <- 40
+y_data <- rlnorm(n_total, meanlog = 1.2, sdlog = 0.45)
+
+# Set scaling constant C large enough so pdf / C stays well below 1
+c_const <- 1000
+ones_vec <- rep(1L, n_total)
+
+# Index [1] is true prior when m = 1 and pseudo-prior when m = 2
+# Index [2] is pseudo-prior when m = 1 and true prior when m = 2
+model_data_ones <- list(
+  y = y_data,
+  ones = ones_vec,
+  N = n_total,
+  C = c_const,
+  mu1_mean = c(1.0, 1.2),
+  mu1_prec = c(0.1, 25.0),
+  tau1_shape = c(0.01, 25.0),
+  tau1_rate = c(0.01, 5.0),
+  shape2_shape = c(25.0, 0.01),
+  shape2_rate = c(5.0, 0.01),
+  rate2_shape = c(25.0, 0.01),
+  rate2_rate = c(10.0, 0.01)
+)
+
+set.seed(123)
+n_chains <- 3
+n_adapt <- 1000
+n_burnin <- 1000
+n_iter <- 5000
+
+jags_mod <- jags.model(
+  file = model_file,
+  data = model_data_ones,
+  n.chains = n_chains,
+  n.adapt = n_adapt,
+  quiet = TRUE
+)
+update(jags_mod, n.iter = n_burnin, progress.bar = "none")
+
+coda_samples <- coda.samples(
+  model = jags_mod,
+  variable.names = c("m", "mu1", "tau1", "shape2", "rate2"),
+  n.iter = n_iter,
+  progress.bar = "none"
+)
+
+# Combine posterior draws across chains into a tidy data frame
+samples_df <- bind_rows(lapply(seq_along(coda_samples), function(ch_idx) {
+  mat <- as.matrix(coda_samples[[ch_idx]])
+  data.frame(
+    chain = factor(ch_idx),
+    iter = seq_len(nrow(mat)),
+    m = as.integer(round(mat[, "m"])),
+    mu1 = mat[, "mu1"],
+    tau1 = mat[, "tau1"],
+    shape2 = mat[, "shape2"],
+    rate2 = mat[, "rate2"]
+  )
+}))
+
+# Compute MCMC diagnostics for model index m
+m_chains <- mcmc.list(lapply(coda_samples, function(ch) {
+  mcmc(round(ch[, "m", drop = FALSE]))
+}))
+ess_m <- effectiveSize(m_chains)[1]
+mcse_m <- sd(samples_df$m) / sqrt(ess_m)
+shrink_df <- calc_shrink_trajectory(m_chains, var_name = "m", start_iter = 2000)
+
+# Compute lag autocorrelation for each chain
+max_lag <- 33
+acf_df <- bind_rows(lapply(seq_along(m_chains), function(ch_idx) {
+  vals <- as.numeric(m_chains[[ch_idx]][, 1])
+  acf_vals <- sapply(0:max_lag, function(lag_k) {
+    if (lag_k == 0) return(1)
+    cor(vals[seq_len(length(vals) - lag_k)], vals[(lag_k + 1):length(vals)])
+  })
+  data.frame(
+    chain = factor(ch_idx),
+    lag = 0:max_lag,
+    acf = acf_vals
+  )
+}))
+
+# Top 2x2 diagnostic panels for m
+chain_colors <- c("1" = "#1B6CA8", "2" = "#000000", "3" = "#8ECAE6")
+
+p_trace <- ggplot(
+  filter(samples_df, iter >= 2000, iter <= 4500),
+  aes(x = iter, y = m, color = chain, linetype = chain)
+) +
+  geom_line(linewidth = 0.45, alpha = 0.85) +
+  scale_color_manual(values = chain_colors) +
+  scale_y_continuous(limits = c(1.0, 2.0), breaks = c(1.0, 1.4, 1.8)) +
+  labs(title = NULL, x = "Iterations", y = "Param. Value") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_acf <- ggplot(acf_df, aes(x = lag, y = acf, color = chain)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "black", linewidth = 0.4) +
+  geom_line(linewidth = 0.5) +
+  geom_point(size = 1.1) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(breaks = seq(0, 30, by = 5)) +
+  scale_y_continuous(limits = c(-0.05, 1.0), breaks = c(0, 0.4, 0.8)) +
+  annotate("text", x = 23, y = 0.92, label = sprintf("ESS = %.1f", ess_m), size = 3.0) +
+  labs(title = NULL, x = "Lag", y = "Autocorrelation") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+p_shrink <- ggplot(shrink_df, aes(x = iter)) +
+  geom_line(aes(y = median, color = "median", linetype = "median"), linewidth = 0.6) +
+  geom_line(aes(y = upper_975, color = "97.5%", linetype = "97.5%"), linewidth = 0.6) +
+  scale_color_manual(values = c("median" = "#5B9BD5", "97.5%" = "black")) +
+  scale_linetype_manual(values = c("median" = "solid", "97.5%" = "dashed")) +
+  scale_y_continuous(limits = c(1.0, 1.8), breaks = c(1.0, 1.2, 1.4, 1.6, 1.8)) +
+  labs(title = NULL, x = "last iteration in chain", y = "shrink factor", color = NULL, linetype = NULL) +
+  theme_classic(base_size = 9) +
+  theme(
+    legend.position = c(0.82, 0.78),
+    legend.background = element_blank(),
+    legend.key.size = unit(0.4, "cm"),
+    legend.text = element_text(size = 7.5)
+  )
+
+m_hdi <- calc_hdi(samples_df$m)
+p_dens_m <- ggplot(samples_df, aes(x = m)) +
+  geom_density(aes(color = chain, linetype = chain), linewidth = 0.5, adjust = 1.5) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.25, yend = 0.25, linewidth = 0.9) +
+  annotate("text", x = mean(m_hdi), y = 0.75, label = "95% HDI", size = 2.8) +
+  annotate("text", x = 2.05, y = 5.5, label = sprintf("MCSE =\n%.4f", mcse_m), size = 2.8, hjust = 0.5) +
+  scale_color_manual(values = chain_colors) +
+  scale_x_continuous(limits = c(0.7, 2.3), breaks = seq(0.8, 2.2, by = 0.2)) +
+  labs(title = NULL, x = "Param. Value", y = "Density") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "none")
+
+top_diag <- wrap_plots(p_trace, p_acf, p_shrink, p_dens_m, ncol = 2)
+
+# Middle panel: posterior probabilities of model index m
+p_m1 <- mean(samples_df$m == 1)
+p_m2 <- mean(samples_df$m == 2)
+mean_m <- mean(samples_df$m)
+m_bar_df <- data.frame(m = c(1, 2), prob = c(p_m1, p_m2))
+
+p_model_bar <- ggplot(m_bar_df, aes(x = m, y = prob)) +
+  geom_col(fill = "#5B9BD5", width = 0.16) +
+  geom_text(aes(label = m), vjust = 1.5, color = "black", size = 3.0) +
+  annotate("segment", x = m_hdi["lower"], xend = m_hdi["upper"], y = 0.05, yend = 0.05, linewidth = 1.0) +
+  annotate("text", x = 1.5, y = 0.22, label = "95% HDI", size = 3.0) +
+  annotate("text", x = 1.85, y = max(p_m1, p_m2) * 0.95, label = sprintf("mean = %.2f", mean_m), size = 3.0) +
+  scale_x_continuous(limits = c(0.9, 2.1), breaks = c(1.0, 1.5, 2.0)) +
+  scale_y_continuous(limits = c(0, 1.05), expand = c(0, 0)) +
+  labs(
+    title = sprintf("Model Index. p(m=1|D) =%.3f, p(m=2|D) =%.3f", p_m1, p_m2),
+    x = "m",
+    y = NULL
+  ) +
+  theme_classic(base_size = 9) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 10),
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.line.y = element_blank()
+  )
+
+# Helper to build conditional parameter histogram panels
+make_cond_param_panel <- function(vec, title_str, x_lab) {
+  md <- calc_mode(vec)
+  hdi <- calc_hdi(vec)
+  max_dens <- max(density(vec, n = 512)$y)
+  x_rng <- range(vec)
+  x_span <- diff(x_rng)
+  
+  x_low_lbl <- max(hdi["lower"] - 0.05 * x_span, x_rng[1] + 0.08 * x_span)
+  x_high_lbl <- min(hdi["upper"] + 0.05 * x_span, x_rng[2] - 0.08 * x_span)
+  x_mid_lbl <- min(max(mean(hdi), x_rng[1] + 0.15 * x_span), x_rng[2] - 0.15 * x_span)
+  x_mode_lbl <- min(max(md, x_rng[1] + 0.18 * x_span), x_rng[2] - 0.18 * x_span)
+  
+  ggplot(data.frame(val = vec), aes(x = val)) +
+    geom_histogram(
+      aes(y = after_stat(density)),
+      bins = 40,
+      fill = "#5B9BD5",
+      color = "white",
+      linewidth = 0.15
+    ) +
+    annotate("segment", x = hdi["lower"], xend = hdi["upper"], y = max_dens * 0.04, yend = max_dens * 0.04, linewidth = 1.0) +
+    annotate("text", x = x_mid_lbl, y = max_dens * 0.18, label = "95% HDI", size = 2.8) +
+    annotate("text", x = x_low_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["lower"]), size = 2.6) +
+    annotate("text", x = x_high_lbl, y = max_dens * 0.14, label = sprintf("%.3f", hdi["upper"]), size = 2.6) +
+    annotate("text", x = x_mode_lbl, y = max_dens * 0.90, label = sprintf("mode = %.3f", md), size = 2.8) +
+    labs(title = title_str, x = x_lab, y = NULL) +
+    theme_classic(base_size = 9) +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 9.5),
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      axis.line.y = element_blank()
+    )
+}
+
+p_mu1_m1 <- make_cond_param_panel(
+  samples_df$mu1[samples_df$m == 1],
+  "mu1 when m=1 (log-normal true prior)",
+  expression(mu[1])
+)
+p_mu1_m2 <- make_cond_param_panel(
+  samples_df$mu1[samples_df$m == 2],
+  "mu1 when m=2 (pseudo-prior)",
+  expression(mu[1])
+)
+p_sh2_m1 <- make_cond_param_panel(
+  samples_df$shape2[samples_df$m == 1],
+  "shape2 when m=1 (pseudo-prior)",
+  expression(alpha[2])
+)
+p_sh2_m2 <- make_cond_param_panel(
+  samples_df$shape2[samples_df$m == 2],
+  "shape2 when m=2 (gamma true prior)",
+  expression(alpha[2])
+)
+
+cond_grid <- wrap_plots(p_mu1_m1, p_mu1_m2, p_sh2_m1, p_sh2_m2, ncol = 2)
+
+# Combine all three sections vertically
+fig_ones_trick <- wrap_plots(top_diag, p_model_bar, cond_grid, ncol = 1, heights = c(2.1, 1.3, 2.2)) +
+  plot_annotation(
+    title = "m",
+    caption = "Model comparison across different noise distributions (Log-normal vs. Gamma) using the Ones Trick.",
+    theme = theme(
+      plot.title = element_text(hjust = 0.5, size = 12),
+      plot.caption = element_text(hjust = 0, size = 8.5)
+    )
+  )
+
+print(fig_ones_trick)
+
+
+
+############################################################################### 
+#10.4. mean(average)
+############################################################################### 
+
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+
+# Define a simple two-Gamma model comparison with model index m
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    y[i] ~ dgamma( shape_active, rate_active )
+  }
+
+  # Select active parameters based on model index m (1 or 2)
+  shape_active <- equals(m, 1) * shape1 + equals(m, 2) * shape2
+  rate_active  <- equals(m, 1) * rate1  + equals(m, 2) * rate2
+
+  # Model 1 prior (Gamma)
+  shape1 ~ dgamma(2, 1)
+  rate1  ~ dgamma(2, 1)
+
+  # Model 2 prior (Gamma)
+  shape2 ~ dgamma(8, 2)
+  rate2  ~ dgamma(8, 2)
+
+  # Equal prior probability for both models
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+}
+"
+
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Sample data from a Gamma distribution
+set.seed(1)
+y_data <- rgamma(40, shape = 6, rate = 2)
+
+mod <- jags.model(
+  file = model_file,
+  data = list(y = y_data, N = length(y_data)),
+  n.chains = 2,
+  n.adapt = 500,
+  quiet = TRUE
+)
+update(mod, n.iter = 500, progress.bar = "none")
+
+samples <- coda.samples(
+  model = mod,
+  variable.names = c("m", "shape1", "rate1", "shape2", "rate2"),
+  n.iter = 2000,
+  progress.bar = "none"
+)
+
+df <- bind_rows(lapply(samples, as.data.frame)) %>%
+  mutate(m = as.integer(round(m)))
+
+# Posterior model probabilities and winning model
+p_m1 <- mean(df$m == 1)
+p_m2 <- mean(df$m == 2)
+win_m <- if (p_m1 >= p_m2) 1L else 2L
+
+# Draw one future observation y_hat per MCMC iteration from each Gamma model
+set.seed(2)
+y_hat_1 <- rgamma(nrow(df), shape = df$shape1, rate = df$rate1)
+y_hat_2 <- rgamma(nrow(df), shape = df$shape2, rate = df$rate2)
+
+# 1. Single best model prediction (only winning model)
+y_hat_single <- if (win_m == 1L) y_hat_1 else y_hat_2
+
+# 2. Model-averaged prediction (weighted by posterior model probability via m)
+y_hat_weighted <- ifelse(df$m == 1L, y_hat_1, y_hat_2)
+
+# Compare mean and 95% quantile interval
+result <- data.frame(
+  type = c(sprintf("Single Best (m = %d)", win_m), "Model Averaging (Weighted)"),
+  weight_m1 = c(ifelse(win_m == 1L, 1, 0), p_m1),
+  weight_m2 = c(ifelse(win_m == 2L, 1, 0), p_m2),
+  pred_mean = c(mean(y_hat_single), mean(y_hat_weighted)),
+  q025 = c(quantile(y_hat_single, 0.025), quantile(y_hat_weighted, 0.025)),
+  q975 = c(quantile(y_hat_single, 0.975), quantile(y_hat_weighted, 0.975))
+)
+
+print(result, digits = 3)
+
+
+
+## Exercise
+
+
+library(rjags)
+library(coda)
+library(dplyr)
+
+# Compute exact marginal likelihood and posterior probabilities for Beta-Bernoulli models
+calc_exact_post <- function(z, N, omega1, omega2, kappa, prior_m = c(0.5, 0.5)) {
+  # Convert mode (omega) and concentration (kappa) to Beta shape parameters a, b
+  a1 <- omega1 * (kappa - 2) + 1
+  b1 <- (1 - omega1) * (kappa - 2) + 1
+  a2 <- omega2 * (kappa - 2) + 1
+  b2 <- (1 - omega2) * (kappa - 2) + 1
+  
+  # Log marginal likelihood p(D | m) using lbeta
+  log_pD1 <- lbeta(z + a1, N - z + b1) - lbeta(a1, b1)
+  log_pD2 <- lbeta(z + a2, N - z + b2) - lbeta(a2, b2)
+  
+  # Bayes factor BF_21 = p(D | m=2) / p(D | m=1)
+  bf_21 <- exp(log_pD2 - log_pD1)
+  
+  # Posterior model probabilities P(m | D)
+  post_odds_21 <- bf_21 * (prior_m[2] / prior_m[1])
+  post_m2 <- post_odds_21 / (1 + post_odds_21)
+  post_m1 <- 1 - post_m2
+  
+  data.frame(
+    kappa = kappa,
+    a1 = a1, b1 = b1,
+    a2 = a2, b2 = b2,
+    BF_21 = bf_21,
+    exact_P_m1 = post_m1,
+    exact_P_m2 = post_m2
+  )
+}
+
+# Run analytical calculation for Part (A) and Part (B)
+res_A <- calc_exact_post(z = 7, N = 10, omega1 = 0.25, omega2 = 0.75, kappa = 6)
+res_B <- calc_exact_post(z = 7, N = 10, omega1 = 0.25, omega2 = 0.75, kappa = 202)
+exact_summary <- bind_rows(res_A, res_B)
+print(exact_summary, digits = 4)
+
+# Verify Part (A) and Part (B) via JAGS MCMC model comparison
+model_string <- "
+model {
+  for ( i in 1:N ) {
+    y[i] ~ dbern( theta )
+  }
+  theta ~ dbeta( aBeta[m], bBeta[m] )
+
+  aBeta[1] <- omega1 * (kappa - 2) + 1
+  bBeta[1] <- (1 - omega1) * (kappa - 2) + 1
+  aBeta[2] <- omega2 * (kappa - 2) + 1
+  bBeta[2] <- (1 - omega2) * (kappa - 2) + 1
+
+  m ~ dcat( mPriorProb[] )
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+}
+"
+
+model_file <- tempfile(fileext = ".jags")
+writeLines(model_string, con = model_file)
+
+# Observed coin flips: z = 7 heads out of N = 10
+y_obs <- c(rep(1L, 7), rep(0L, 3))
+
+run_jags_comp <- function(kappa_val, seed_val = 123) {
+  set.seed(seed_val)
+  jags_data <- list(
+    y = y_obs,
+    N = length(y_obs),
+    omega1 = 0.25,
+    omega2 = 0.75,
+    kappa = kappa_val
+  )
+  
+  mod <- jags.model(
+    file = model_file,
+    data = jags_data,
+    n.chains = 3,
+    n.adapt = 1000,
+    quiet = TRUE
+  )
+  update(mod, n.iter = 1000, progress.bar = "none")
+  
+  samps <- coda.samples(
+    model = mod,
+    variable.names = c("m", "theta"),
+    n.iter = 10000,
+    progress.bar = "none"
+  )
+  
+  m_vec <- unlist(lapply(samps, function(ch) as.integer(round(ch[, "m"]))))
+  data.frame(
+    kappa = kappa_val,
+    mcmc_P_m1 = mean(m_vec == 1L),
+    mcmc_P_m2 = mean(m_vec == 2L)
+  )
+}
+
+mcmc_summary <- bind_rows(
+  run_jags_comp(kappa_val = 6, seed_val = 101),
+  run_jags_comp(kappa_val = 202, seed_val = 202)
+)
+
+# Combine exact analytical and MCMC results side-by-side
+final_comparison <- left_join(exact_summary, mcmc_summary, by = "kappa")
+print(final_comparison, digits = 4)
+
+
+
+#Part9 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
