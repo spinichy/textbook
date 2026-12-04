@@ -9149,3 +9149,818 @@ print(final_comparison, digits = 4)
 
 
 #Part9 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+################################################################################
+# Figure 11.8 R 코드
+################################################################################
+
+
+
+library(ggplot2)
+library(patchwork)
+
+# Observed data and two-sided 95% CI bounds under fixed N
+z_obs <- 7
+N_obs <- 24
+prop_obs <- z_obs / N_obs
+theta_low <- 0.126
+theta_high <- 0.511
+
+# Compute exact right-tail probability at lower bound and left-tail at upper bound
+p_right_low <- pbinom(z_obs - 1, size = N_obs, prob = theta_low, lower.tail = FALSE)
+p_left_high <- pbinom(z_obs, size = N_obs, prob = theta_high, lower.tail = TRUE)
+
+cat(sprintf("Fixed N = %d, z = %d (z/N = %.4f)\n", N_obs, z_obs, prop_obs))
+cat(sprintf("At theta = %.3f, right tail p(z/N >= 7/24) = %.4f\n", theta_low, p_right_low))
+cat(sprintf("At theta = %.3f, left tail  p(z/N <= 7/24) = %.4f\n", theta_high, p_left_high))
+
+# Helper function to build a single row (Hypothetical Population + Sampling Distribution)
+make_fixed_n_row <- function(theta_val, tail_side = c("right", "left"), p_val) {
+  tail_side <- match.arg(tail_side)
+  
+  pop_df <- data.frame(
+    y = factor(c("tail", "head"), levels = c("tail", "head")),
+    prob = c(1 - theta_val, theta_val)
+  )
+  
+  k_vec <- 0:N_obs
+  samp_df <- data.frame(
+    k = k_vec,
+    prop = k_vec / N_obs,
+    prob = dbinom(k_vec, size = N_obs, prob = theta_val)
+  )
+  samp_df$is_tail <- if (tail_side == "right") {
+    samp_df$prop >= prop_obs
+  } else {
+    samp_df$prop <= prop_obs
+  }
+  
+  p_pop <- ggplot(pop_df, aes(x = y, y = prob)) +
+    geom_col(fill = "#5B8FA8", width = 0.55) +
+    annotate(
+      "text",
+      x = 2,
+      y = theta_val + 0.08,
+      label = sprintf("theta = %.3f", theta_val),
+      size = 3.6,
+      fontface = "bold"
+    ) +
+    scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.2)) +
+    labs(title = "Hypothetical Population", x = "y", y = "p(y)") +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  arrow_x_end <- if (tail_side == "right") 1.0 else 0.0
+  
+  p_samp <- ggplot(samp_df, aes(x = prop, y = prob)) +
+    geom_segment(
+      aes(xend = prop, yend = 0, color = is_tail),
+      linewidth = 1.6,
+      show.legend = FALSE
+    ) +
+    geom_point(
+      aes(color = is_tail),
+      size = 1.8,
+      show.legend = FALSE
+    ) +
+    scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+    geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+    annotate(
+      "segment",
+      x = prop_obs,
+      xend = arrow_x_end,
+      y = 0.015,
+      yend = 0.015,
+      arrow = arrow(length = unit(0.2, "cm"), type = "closed"),
+      color = "#111111",
+      linewidth = 0.7
+    ) +
+    annotate(
+      "text",
+      x = 0.72,
+      y = max(samp_df$prob) * 0.72,
+      label = sprintf("z = %d\nN = %d\np = %.3f", z_obs, N_obs, p_val),
+      hjust = 0,
+      size = 3.5
+    ) +
+    scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+    labs(
+      title = "Implied Sampling Distribution",
+      x = "Sample Proportion z/N",
+      y = "p(z/N)"
+    ) +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  p_pop + p_samp + plot_layout(widths = c(1, 1.6))
+}
+
+fig_11_8 <- make_fixed_n_row(theta_low, "right", p_right_low) /
+  make_fixed_n_row(theta_high, "left", p_left_high) +
+  plot_annotation(
+    title = "Figure 11.8: 95% CI when N = 24 is fixed (z = 7)",
+    theme = theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.title = element_text(face = "bold", size = 13)
+    )
+  )
+
+print(fig_11_8)
+
+
+
+################################################################################
+# Figure 11.9 R 코드
+################################################################################
+
+
+
+library(ggplot2)
+library(patchwork)
+
+# Observed data and two-sided 95% CI bounds under fixed z
+z_obs <- 7
+N_obs <- 24
+prop_obs <- z_obs / N_obs
+theta_low_z <- 0.126
+theta_high_z <- 0.484
+
+# Negative binomial PMF: probability that the z-th head occurs on trial N
+dnegbin_z <- function(n_trials, z_heads, prob_head) {
+  ifelse(
+    n_trials < z_heads,
+    0,
+    choose(n_trials - 1, z_heads - 1) *
+      (prob_head^z_heads) *
+      ((1 - prob_head)^(n_trials - z_heads))
+  )
+}
+
+# Right tail at lower bound: N <= 24 corresponds to z/N >= 7/24
+p_right_low_z <- sum(dnegbin_z(z_obs:N_obs, z_obs, theta_low_z))
+
+# Left tail at upper bound: N >= 24 corresponds to z/N <= 7/24
+p_left_high_z <- 1 - sum(dnegbin_z(z_obs:(N_obs - 1), z_obs, theta_high_z))
+
+cat(sprintf("Fixed z = %d, observed N = %d (z/N = %.4f)\n", z_obs, N_obs, prop_obs))
+cat(sprintf("At theta = %.3f, right tail p(z/N >= 7/24) = %.4f\n", theta_low_z, p_right_low_z))
+cat(sprintf("At theta = %.3f, left tail  p(z/N <= 7/24) = %.4f\n", theta_high_z, p_left_high_z))
+
+# Helper function to build a single row for fixed z
+make_fixed_z_row <- function(theta_val, tail_side = c("right", "left"), p_val, max_n = 120) {
+  tail_side <- match.arg(tail_side)
+  
+  pop_df <- data.frame(
+    y = factor(c("tail", "head"), levels = c("tail", "head")),
+    prob = c(1 - theta_val, theta_val)
+  )
+  
+  n_vec <- z_obs:max_n
+  samp_df <- data.frame(
+    n = n_vec,
+    prop = z_obs / n_vec,
+    prob = dnegbin_z(n_vec, z_obs, theta_val)
+  )
+  samp_df$is_tail <- if (tail_side == "right") {
+    samp_df$prop >= prop_obs
+  } else {
+    samp_df$prop <= prop_obs
+  }
+  
+  p_pop <- ggplot(pop_df, aes(x = y, y = prob)) +
+    geom_col(fill = "#5B8FA8", width = 0.55) +
+    annotate(
+      "text",
+      x = 2,
+      y = theta_val + 0.08,
+      label = sprintf("theta = %.3f", theta_val),
+      size = 3.6,
+      fontface = "bold"
+    ) +
+    scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.2)) +
+    labs(title = "Hypothetical Population", x = "y", y = "p(y)") +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  arrow_x_end <- if (tail_side == "right") 1.0 else 0.0
+  y_arrow_pos <- max(samp_df$prob) * 0.05
+  
+  p_samp <- ggplot(samp_df, aes(x = prop, y = prob)) +
+    geom_segment(
+      aes(xend = prop, yend = 0, color = is_tail),
+      linewidth = 1.2,
+      show.legend = FALSE
+    ) +
+    geom_point(
+      aes(color = is_tail),
+      size = 1.3,
+      show.legend = FALSE
+    ) +
+    scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+    geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+    annotate(
+      "segment",
+      x = prop_obs,
+      xend = arrow_x_end,
+      y = y_arrow_pos,
+      yend = y_arrow_pos,
+      arrow = arrow(length = unit(0.2, "cm"), type = "closed"),
+      color = "#111111",
+      linewidth = 0.7
+    ) +
+    annotate(
+      "text",
+      x = 0.68,
+      y = max(samp_df$prob) * 0.72,
+      label = sprintf("z = %d\nN = %d\np = %.3f", z_obs, N_obs, p_val),
+      hjust = 0,
+      size = 3.5
+    ) +
+    scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+    labs(
+      title = "Implied Sampling Distribution",
+      x = "Sample Proportion z/N",
+      y = "p(z/N)"
+    ) +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  p_pop + p_samp + plot_layout(widths = c(1, 1.6))
+}
+
+fig_11_9 <- make_fixed_z_row(theta_low_z, "right", p_right_low_z, max_n = 120) /
+  make_fixed_z_row(theta_high_z, "left", p_left_high_z, max_n = 120) +
+  plot_annotation(
+    title = "Figure 11.9: 95% CI when z = 7 is fixed (observed N = 24)",
+    theme = theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.title = element_text(face = "bold", size = 13)
+    )
+  )
+
+print(fig_11_9)
+
+
+
+################################################################################
+# Figure 11.10 R 코드
+################################################################################
+
+
+
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+
+# Observed data, Poisson mean duration, and 95% CI bounds
+z_obs <- 7
+N_obs <- 24
+prop_obs <- z_obs / N_obs
+lambda_dur <- 24
+theta_low_dur <- 0.135
+theta_high_dur <- 0.497
+
+# Build exact Poisson-weighted mixture of binomial distributions
+build_fixed_dur_dist <- function(theta_val, lambda_val = 24, max_n = 100) {
+  n_vals <- 1:max_n
+  w_n <- dpois(n_vals, lambda = lambda_val)
+  # Normalize weights over N >= 1 (ignoring N = 0 where z/N is undefined)
+  w_n <- w_n / sum(w_n)
+  
+  grid_list <- lapply(seq_along(n_vals), function(idx) {
+    n_cur <- n_vals[idx]
+    z_cur <- 0:n_cur
+    data.frame(
+      prop = z_cur / n_cur,
+      prob = w_n[idx] * dbinom(z_cur, size = n_cur, prob = theta_val)
+    )
+  })
+  
+  bind_rows(grid_list) %>%
+    group_by(prop) %>%
+    summarise(prob = sum(prob), .groups = "drop") %>%
+    arrange(prop)
+}
+
+dist_low_dur <- build_fixed_dur_dist(theta_low_dur, lambda_dur)
+dist_high_dur <- build_fixed_dur_dist(theta_high_dur, lambda_dur)
+
+p_right_low_dur <- sum(dist_low_dur$prob[dist_low_dur$prop >= prop_obs - 1e-12])
+p_left_high_dur <- sum(dist_high_dur$prob[dist_high_dur$prop <= prop_obs + 1e-12])
+
+cat(sprintf("Fixed Duration (lambda = %d), z = %d, N = %d\n", lambda_dur, z_obs, N_obs))
+cat(sprintf("At theta = %.3f, right tail p(z/N >= 7/24) = %.4f\n", theta_low_dur, p_right_low_dur))
+cat(sprintf("At theta = %.3f, left tail  p(z/N <= 7/24) = %.4f\n", theta_high_dur, p_left_high_dur))
+
+make_fixed_dur_row <- function(theta_val, dist_df, tail_side = c("right", "left"), p_val) {
+  tail_side <- match.arg(tail_side)
+  
+  pop_df <- data.frame(
+    y = factor(c("tail", "head"), levels = c("tail", "head")),
+    prob = c(1 - theta_val, theta_val)
+  )
+  
+  dist_df$is_tail <- if (tail_side == "right") {
+    dist_df$prop >= prop_obs - 1e-12
+  } else {
+    dist_df$prop <= prop_obs + 1e-12
+  }
+  
+  p_pop <- ggplot(pop_df, aes(x = y, y = prob)) +
+    geom_col(fill = "#5B8FA8", width = 0.55) +
+    annotate(
+      "text",
+      x = 2,
+      y = theta_val + 0.08,
+      label = sprintf("theta = %.3f", theta_val),
+      size = 3.6,
+      fontface = "bold"
+    ) +
+    scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.2)) +
+    labs(title = "Hypothetical Population", x = "y", y = "p(y)") +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  arrow_x_end <- if (tail_side == "right") 1.0 else 0.0
+  y_arrow_pos <- max(dist_df$prob) * 0.04
+  
+  p_samp <- ggplot(dist_df, aes(x = prop, y = prob)) +
+    geom_segment(
+      aes(xend = prop, yend = 0, color = is_tail),
+      linewidth = 0.7,
+      show.legend = FALSE
+    ) +
+    scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+    geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+    annotate(
+      "segment",
+      x = prop_obs,
+      xend = arrow_x_end,
+      y = y_arrow_pos,
+      yend = y_arrow_pos,
+      arrow = arrow(length = unit(0.2, "cm"), type = "closed"),
+      color = "#111111",
+      linewidth = 0.7
+    ) +
+    annotate(
+      "text",
+      x = if (tail_side == "right") 0.65 else 0.06,
+      y = max(dist_df$prob) * 0.72,
+      label = sprintf("z = %d\nN = %d\np = %.3f", z_obs, N_obs, p_val),
+      hjust = 0,
+      size = 3.5
+    ) +
+    scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+    labs(
+      title = "Implied Sampling Distribution",
+      x = "Sample Proportion z/N",
+      y = "p(z/N)"
+    ) +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  p_pop + p_samp + plot_layout(widths = c(1, 1.6))
+}
+
+fig_11_10 <- make_fixed_dur_row(theta_low_dur, dist_low_dur, "right", p_right_low_dur) /
+  make_fixed_dur_row(theta_high_dur, dist_high_dur, "left", p_left_high_dur) +
+  plot_annotation(
+    title = "Figure 11.10: 95% CI when duration is fixed (lambda = 24, z = 7, N = 24)",
+    theme = theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.title = element_text(face = "bold", size = 13)
+    )
+  )
+
+print(fig_11_10)
+
+
+
+
+################################################################################
+# Figure 11.11 R 코드
+################################################################################
+
+
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+
+# Observed data for coin 1 and two-test 95% CI bounds (theta1 = theta2 = theta)
+z1_obs <- 7
+N1_obs <- 24
+N2_obs <- 24
+prop_obs <- z1_obs / N1_obs
+theta_low_2t <- 0.110
+theta_high_2t <- 0.539
+
+# Build sampling distribution of Extrem{z1/N1, z2/N2}
+# Right tail uses max(p1, p2); left tail uses min(p1, p2)
+build_two_test_dist <- function(theta_val, N1 = 24, N2 = 24, tail_side = c("right", "left")) {
+  tail_side <- match.arg(tail_side)
+  
+  z1_vec <- 0:N1
+  z2_vec <- 0:N2
+  p1_vec <- dbinom(z1_vec, size = N1, prob = theta_val)
+  p2_vec <- dbinom(z2_vec, size = N2, prob = theta_val)
+  
+  grid_df <- expand.grid(z1 = z1_vec, z2 = z2_vec)
+  grid_df$prop1 <- grid_df$z1 / N1
+  grid_df$prop2 <- grid_df$z2 / N2
+  grid_df$prob <- p1_vec[grid_df$z1 + 1] * p2_vec[grid_df$z2 + 1]
+  
+  grid_df$extrem_prop <- if (tail_side == "right") {
+    pmax(grid_df$prop1, grid_df$prop2)
+  } else {
+    pmin(grid_df$prop1, grid_df$prop2)
+  }
+  
+  grid_df %>%
+    group_by(extrem_prop) %>%
+    summarise(prob = sum(prob), .groups = "drop") %>%
+    arrange(extrem_prop)
+}
+
+dist_low_2t <- build_two_test_dist(theta_low_2t, N1_obs, N2_obs, "right")
+dist_high_2t <- build_two_test_dist(theta_high_2t, N1_obs, N2_obs, "left")
+
+p_right_low_2t <- sum(dist_low_2t$prob[dist_low_2t$extrem_prop >= prop_obs - 1e-12])
+p_left_high_2t <- sum(dist_high_2t$prob[dist_high_2t$extrem_prop <= prop_obs + 1e-12])
+
+cat(sprintf("Two Tests (Fixed N1 = %d, N2 = %d), z1 = %d\n", N1_obs, N2_obs, z1_obs))
+cat(sprintf("At theta = %.3f, right tail p(max >= 7/24) = %.4f\n", theta_low_2t, p_right_low_2t))
+cat(sprintf("At theta = %.3f, left tail  p(min <= 7/24) = %.4f\n", theta_high_2t, p_left_high_2t))
+
+make_two_test_row <- function(theta_val, dist_df, tail_side = c("right", "left"), p_val) {
+  tail_side <- match.arg(tail_side)
+  
+  pop_df <- data.frame(
+    y = factor(c("tail", "head"), levels = c("tail", "head")),
+    prob = c(1 - theta_val, theta_val)
+  )
+  
+  dist_df$is_tail <- if (tail_side == "right") {
+    dist_df$extrem_prop >= prop_obs - 1e-12
+  } else {
+    dist_df$extrem_prop <= prop_obs + 1e-12
+  }
+  
+  p_pop <- ggplot(pop_df, aes(x = y, y = prob)) +
+    geom_col(fill = "#5B8FA8", width = 0.55) +
+    annotate(
+      "text",
+      x = 2,
+      y = theta_val + 0.12,
+      label = sprintf("theta[1] == %.3f\n(theta[2] == %.3f)", theta_val, theta_val),
+      size = 3.2,
+      fontface = "bold"
+    ) +
+    scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.2)) +
+    labs(title = "Hypothetical Population", x = "y", y = "p(y)") +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  arrow_x_end <- if (tail_side == "right") 1.0 else 0.0
+  y_arrow_pos <- max(dist_df$prob) * 0.04
+  
+  p_samp <- ggplot(dist_df, aes(x = extrem_prop, y = prob)) +
+    geom_segment(
+      aes(xend = extrem_prop, yend = 0, color = is_tail),
+      linewidth = 1.6,
+      show.legend = FALSE
+    ) +
+    geom_point(
+      aes(color = is_tail),
+      size = 1.8,
+      show.legend = FALSE
+    ) +
+    scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+    geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+    annotate(
+      "segment",
+      x = prop_obs,
+      xend = arrow_x_end,
+      y = y_arrow_pos,
+      yend = y_arrow_pos,
+      arrow = arrow(length = unit(0.2, "cm"), type = "closed"),
+      color = "#111111",
+      linewidth = 0.7
+    ) +
+    annotate(
+      "text",
+      x = if (tail_side == "right") 0.65 else 0.06,
+      y = max(dist_df$prob) * 0.72,
+      label = sprintf("z1 = %d\nN1 = %d\np = %.3f", z1_obs, N1_obs, p_val),
+      hjust = 0,
+      size = 3.5
+    ) +
+    scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+    labs(
+      title = "Implied Sampling Distribution",
+      x = "Sample Proportion Extrem(z1/N1, z2/N2)",
+      y = "p(z/N)"
+    ) +
+    theme_classic(base_size = 11) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid = element_blank()
+    )
+  
+  p_pop + p_samp + plot_layout(widths = c(1, 1.6))
+}
+
+fig_11_11 <- make_two_test_row(theta_low_2t, dist_low_2t, "right", p_right_low_2t) /
+  make_two_test_row(theta_high_2t, dist_high_2t, "left", p_left_high_2t) +
+  plot_annotation(
+    title = "Figure 11.11: 95% CI with two tests (Fixed N1 = 24, N2 = 24, z1 = 7)",
+    theme = theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      plot.title = element_text(face = "bold", size = 13)
+    )
+  )
+
+print(fig_11_11)
+
+
+
+
+
+################################################################################
+# Exercise
+################################################################################
+
+
+#11.1
+
+# Parameters and observed data
+N_obs <- 45
+z_obs <- 3
+theta <- 1 / 6
+
+# (A) Fixed N = 45: Binomial sampling distribution (Equation 11.5)
+low_tail_z <- 0:z_obs
+p_left_fixed_n <- sum(
+  choose(N_obs, low_tail_z) * (theta^low_tail_z) * ((1 - theta)^(N_obs - low_tail_z))
+)
+p_two_tailed_fixed_n <- 2 * p_left_fixed_n
+
+cat("=== (A) Fixed N = 45 ===\n")
+cat(sprintf("One-tailed p-value (left tail, z <= %d): %.6f\n", z_obs, p_left_fixed_n))
+cat(sprintf("Two-tailed p-value:                     %.6f\n\n", p_two_tailed_fixed_n))
+
+# (B) Fixed z = 3: Negative binomial sampling distribution (Equation 11.6)
+# Left tail corresponds to z/N <= 3/45, which means N >= 45.
+# Compute 1 - P(3 <= N <= 44) using finite complement.
+right_complement_n <- z_obs:(N_obs - 1)
+p_complement_fixed_z <- sum(
+  (z_obs / right_complement_n) *
+    choose(right_complement_n, z_obs) *
+    (theta^z_obs) *
+    ((1 - theta)^(right_complement_n - z_obs))
+)
+p_left_fixed_z <- 1 - p_complement_fixed_z
+p_two_tailed_fixed_z <- 2 * p_left_fixed_z
+
+cat("=== (B) Fixed z = 3 ===\n")
+cat(sprintf("One-tailed p-value (left tail, N >= %d): %.6f\n", N_obs, p_left_fixed_z))
+cat(sprintf("Two-tailed p-value:                     %.6f\n", p_two_tailed_fixed_z))
+
+
+
+library(ggplot2)
+library(patchwork)
+
+N_obs <- 45
+z_obs <- 3
+theta <- 1 / 6
+prop_obs <- z_obs / N_obs
+
+# Data for (A) Fixed N = 45
+z_grid <- 0:N_obs
+df_fixed_n <- data.frame(
+  prop = z_grid / N_obs,
+  prob = choose(N_obs, z_grid) * (theta^z_grid) * ((1 - theta)^(N_obs - z_grid))
+)
+df_fixed_n$is_tail <- df_fixed_n$prop <= prop_obs + 1e-12
+p_one_n <- sum(df_fixed_n$prob[df_fixed_n$is_tail])
+
+# Data for (B) Fixed z = 3 (truncated at N = 150 for plotting)
+n_grid <- z_obs:150
+df_fixed_z <- data.frame(
+  prop = z_obs / n_grid,
+  prob = (z_obs / n_grid) *
+    choose(n_grid, z_obs) *
+    (theta^z_obs) *
+    ((1 - theta)^(n_grid - z_obs))
+)
+df_fixed_z$is_tail <- df_fixed_z$prop <= prop_obs + 1e-12
+p_one_z <- 1 - sum(df_fixed_z$prob[!df_fixed_z$is_tail])
+
+# Panel A: Fixed N = 45
+p_a <- ggplot(df_fixed_n, aes(x = prop, y = prob)) +
+  geom_segment(
+    aes(xend = prop, yend = 0, color = is_tail),
+    linewidth = 1.4,
+    show.legend = FALSE
+  ) +
+  geom_point(aes(color = is_tail), size = 1.6, show.legend = FALSE) +
+  scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+  geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+  annotate(
+    "text",
+    x = 0.45,
+    y = max(df_fixed_n$prob) * 0.80,
+    label = sprintf(
+      "Fixed N = %d (z = %d)\nOne-tailed p = %.4f\nTwo-tailed p = %.4f",
+      N_obs, z_obs, p_one_n, 2 * p_one_n
+    ),
+    hjust = 0,
+    size = 3.8
+  ) +
+  scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+  labs(
+    title = "(A) Sampling Distribution with Fixed N = 45",
+    x = "Sample Proportion (z / N)",
+    y = "Probability"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    panel.grid = element_blank()
+  )
+
+# Panel B: Fixed z = 3
+p_b <- ggplot(df_fixed_z, aes(x = prop, y = prob)) +
+  geom_segment(
+    aes(xend = prop, yend = 0, color = is_tail),
+    linewidth = 1.1,
+    show.legend = FALSE
+  ) +
+  geom_point(aes(color = is_tail), size = 1.2, show.legend = FALSE) +
+  scale_color_manual(values = c("FALSE" = "#5B8FA8", "TRUE" = "#1F4E78")) +
+  geom_vline(xintercept = prop_obs, linetype = "dashed", color = "#333333") +
+  annotate(
+    "text",
+    x = 0.45,
+    y = max(df_fixed_z$prob) * 0.80,
+    label = sprintf(
+      "Fixed z = %d (N = %d)\nOne-tailed p = %.4f\nTwo-tailed p = %.4f",
+      z_obs, N_obs, p_one_z, 2 * p_one_z
+    ),
+    hjust = 0,
+    size = 3.8
+  ) +
+  scale_x_continuous(limits = c(0, 1.02), breaks = seq(0, 1, 0.2)) +
+  labs(
+    title = "(B) Sampling Distribution with Fixed z = 3",
+    x = "Sample Proportion (z / N)",
+    y = "Probability"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    panel.grid = element_blank()
+  )
+
+print(p_a / p_b)
+
+
+
+
+#11.2
+
+
+# Observed data: N = 45 rolls, z = 3 six-dot outcomes
+N_obs <- 45
+z_obs <- 3
+prop_obs <- z_obs / N_obs
+
+# (A) Two-tailed p-value under fixed N = 45 using binomial distribution
+p_two_fixed_n <- function(theta_val, z = 3, n = 45) {
+  p_low <- sum(dbinom(0:z, size = n, prob = theta_val))
+  p_high <- sum(dbinom(z:n, size = n, prob = theta_val))
+  2 * min(p_low, p_high)
+}
+
+# (B) Two-tailed p-value under fixed z = 3 using negative binomial PMF
+# Probability that the z-th success occurs on trial n_trials:
+# p(n | z, theta) = (z / n) * choose(n, z) * theta^z * (1 - theta)^(n - z)
+dnegbin_z <- function(n_trials, z_heads, prob_head) {
+  ifelse(
+    n_trials < z_heads,
+    0,
+    (z_heads / n_trials) *
+      choose(n_trials, z_heads) *
+      (prob_head^z_heads) *
+      ((1 - prob_head)^(n_trials - z_heads))
+  )
+}
+
+p_two_fixed_z <- function(theta_val, z = 3, n_obs = 45, max_n = 500) {
+  # Left tail: z / n <= z / n_obs  <=>  n >= n_obs
+  p_low <- 1 - sum(dnegbin_z(z:(n_obs - 1), z, theta_val))
+  # Right tail: z / n >= z / n_obs <=>  z <= n <= n_obs
+  p_high <- sum(dnegbin_z(z:n_obs, z, theta_val))
+  2 * min(p_low, p_high)
+}
+
+# Grid search over candidate theta values to find where two-tailed p >= 0.05
+theta_grid <- seq(0.001, 0.300, by = 0.0005)
+
+p_vec_a <- sapply(theta_grid, p_two_fixed_n, z = z_obs, n = N_obs)
+ci_a_candidates <- theta_grid[p_vec_a >= 0.05]
+
+p_vec_b <- sapply(theta_grid, p_two_fixed_z, z = z_obs, n_obs = N_obs)
+ci_b_candidates <- theta_grid[p_vec_b >= 0.05]
+
+cat("=== Exercise 11.2 (A): Fixed N = 45 ===\n")
+cat(sprintf("Approximate 95%% CI: [%.3f, %.3f]\n", min(ci_a_candidates), max(ci_a_candidates)))
+cat(sprintf("Two-tailed p at theta = 1/6: %.4f\n\n", p_two_fixed_n(1 / 6, z_obs, N_obs)))
+
+cat("=== Exercise 11.2 (B): Fixed z = 3 ===\n")
+cat(sprintf("Approximate 95%% CI: [%.3f, %.3f]\n", min(ci_b_candidates), max(ci_b_candidates)))
+cat(sprintf("Two-tailed p at theta = 1/6: %.4f\n", p_two_fixed_z(1 / 6, z_obs, N_obs)))
+
+
+#11.3 
+
+# Observed data and null hypothesis parameter
+N_obs <- 45
+z_obs <- 3
+theta <- 1 / 6
+obs_prop <- z_obs / N_obs
+
+# Possible N values during fixed duration and equal probabilities
+N_poss <- 40:50
+N_prob <- rep(1 / length(N_poss), length(N_poss))
+
+total_p <- 0
+results_df <- data.frame(
+  this_N = N_poss,
+  this_Z = NA_integer_,
+  this_p = NA_real_,
+  weight = N_prob
+)
+
+for (i in seq_along(N_poss)) {
+  this_N <- N_poss[i]
+  z_candidates <- 0:this_N
+  # Largest z whose sample proportion z / this_N is <= observed z / N_obs
+  this_Z <- max(z_candidates[(z_candidates / this_N) <= obs_prop + 1e-12])
+  low_tail_z <- 0:this_Z
+  
+  this_p <- 2 * sum(
+    choose(this_N, low_tail_z) *
+      (theta^low_tail_z) *
+      ((1 - theta)^(this_N - low_tail_z))
+  )
+  
+  results_df$this_Z[i] <- this_Z
+  results_df$this_p[i] <- this_p
+  total_p <- total_p + N_prob[i] * this_p
+}
+
+print(results_df, row.names = FALSE)
+cat(sprintf("\nWeighted two-tailed p-value (Fixed Duration, N in 40:50): %.6f\n", total_p))
+
+
+sum(results_df$this_p*results_df$weight)
+
+
+
+#Part10 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
