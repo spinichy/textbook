@@ -9964,3 +9964,751 @@ sum(results_df$this_p*results_df$weight)
 #Part10 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
+
+###############################################################################
+# 12.3
+###############################################################################
+
+
+
+library(ggplot2)
+library(patchwork)
+
+# Data and ROPE settings
+z <- 7
+N <- 24
+rope <- c(0.48, 0.52)
+
+# Helper function for exact Beta mode
+beta_mode <- function(a, b) {
+  if (a > 1 && b > 1) {
+    return((a - 1) / (a + b - 2))
+  } else {
+    return(NA_real_)
+  }
+}
+
+# Helper function for exact (or fine-grid) 95% HDI of a Beta distribution
+beta_hdi <- function(a, b, cred_mass = 0.95, n_grid = 20001) {
+  grid <- seq(0, 1, length.out = n_grid)
+  dens <- dbeta(grid, a, b)
+  dens_norm <- dens / sum(dens)
+  ord <- order(dens_norm, decreasing = TRUE)
+  cum_prob <- cumsum(dens_norm[ord])
+  cutoff_idx <- which(cum_prob >= cred_mass)[1]
+  hdi_vals <- sort(grid[ord[seq_len(cutoff_idx)]])
+  c(low = hdi_vals[1], high = hdi_vals[length(hdi_vals)])
+}
+
+# Helper function for ROPE probability mass under a Beta distribution
+beta_rope_prob <- function(a, b, r = rope) {
+  pbeta(r[2], a, b) - pbeta(r[1], a, b)
+}
+
+# Marginal likelihood p(z, N | Beta(a, b))
+beta_marg_lik <- function(z, N, a, b) {
+  exp(lbeta(z + a, N - z + b) - lbeta(a, b))
+}
+
+# Marginal likelihood for point null M_null at theta = 0.5
+p_null <- 0.5^N
+
+# Equation (12.4): Bayes factor across alternative priors
+alt_priors <- list(
+  list(a = 2.000, b = 4.000, label = "a=2, b=4"),
+  list(a = 1.000, b = 1.000, label = "a=b=1.000"),
+  list(a = 0.100, b = 0.100, label = "a=b=0.100"),
+  list(a = 0.010, b = 0.010, label = "a=b=0.010"),
+  list(a = 0.001, b = 0.001, label = "a=b=0.001")
+)
+
+bf_table <- do.call(rbind, lapply(alt_priors, function(p) {
+  p_alt <- beta_marg_lik(z, N, p$a, p$b)
+  data.frame(
+    prior = p$label,
+    p_alt = p_alt,
+    p_null = p_null,
+    bayes_factor = p_alt / p_null,
+    stringsAsFactors = FALSE
+  )
+}))
+
+print(bf_table, row.names = FALSE)
+
+# Build Figure 12.3 panels (Left: Haldane Beta(0.01, 0.01), Right: Beta(2, 4))
+theta_grid <- seq(0.001, 0.999, length.out = 1000)
+
+make_column_plots <- function(a_prior, b_prior, col_title) {
+  a_post <- a_prior + z
+  b_post <- b_prior + (N - z)
+  
+  prior_rope_pct <- 100 * beta_rope_prob(a_prior, b_prior)
+  post_rope_pct <- 100 * beta_rope_prob(a_post, b_post)
+  post_hdi <- beta_hdi(a_post, b_post)
+  post_mode <- beta_mode(a_post, b_post)
+  p_data <- beta_marg_lik(z, N, a_prior, b_prior)
+  
+  df_prior <- data.frame(
+    theta = theta_grid,
+    density = dbeta(theta_grid, a_prior, b_prior)
+  )
+  
+  # Bernoulli likelihood curve scaled for visual display
+  lik_raw <- (theta_grid^z) * ((1 - theta_grid)^(N - z))
+  df_lik <- data.frame(
+    theta = theta_grid,
+    lik = lik_raw
+  )
+  
+  df_post <- data.frame(
+    theta = theta_grid,
+    density = dbeta(theta_grid, a_post, b_post)
+  )
+  
+  p1 <- ggplot(df_prior, aes(x = theta, y = density)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.6) +
+    geom_vline(xintercept = rope, linetype = "dashed", linewidth = 0.5) +
+    annotate(
+      "text",
+      x = mean(rope),
+      y = max(df_prior$density) * 0.85,
+      label = sprintf("%.2f%%", prior_rope_pct),
+      size = 3
+    ) +
+    labs(
+      title = paste0(col_title, " - Prior Beta(", a_prior, ", ", b_prior, ")"),
+      x = expression(theta),
+      y = "Density"
+    ) +
+    theme_minimal(base_size = 10)
+  
+  p2 <- ggplot(df_lik, aes(x = theta, y = lik)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.6) +
+    annotate(
+      "text",
+      x = 0.65,
+      y = max(df_lik$lik) * 0.8,
+      label = sprintf("z=%d, N=%d\nMLE=%.3f", z, N, z / N),
+      size = 3
+    ) +
+    labs(
+      title = "Likelihood (Bernoulli)",
+      x = expression(theta),
+      y = "p(D | theta)"
+    ) +
+    theme_minimal(base_size = 10)
+  
+  p3 <- ggplot(df_post, aes(x = theta, y = density)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.6) +
+    geom_vline(xintercept = rope, linetype = "dashed", linewidth = 0.5) +
+    annotate(
+      "segment",
+      x = post_hdi["low"],
+      xend = post_hdi["high"],
+      y = max(df_post$density) * 0.12,
+      yend = max(df_post$density) * 0.12,
+      linewidth = 1.1,
+      color = "black"
+    ) +
+    annotate(
+      "text",
+      x = 0.65,
+      y = max(df_post$density) * 0.78,
+      label = sprintf(
+        "mode=%.3f\np(D)=%.2e\nROPE=%.2f%%\n95%% HDI=[%.3f, %.3f]",
+        post_mode, p_data, post_rope_pct, post_hdi["low"], post_hdi["high"]
+      ),
+      size = 2.8,
+      hjust = 0.5
+    ) +
+    labs(
+      title = sprintf("Posterior Beta(%.2f, %.2f)", a_post, b_post),
+      x = expression(theta),
+      y = "Density"
+    ) +
+    theme_minimal(base_size = 10)
+  
+  p1 / p2 / p3
+}
+
+left_col <- make_column_plots(0.01, 0.01, "Haldane")
+right_col <- make_column_plots(2.00, 4.00, "Mildly Informed")
+
+# Combine left and right columns side by side
+fig_12_3 <- left_col | right_col
+print(fig_12_3)
+
+
+
+###############################################################################
+# 12.4
+###############################################################################
+
+
+
+library(ggplot2)
+library(patchwork)
+
+# ROPE interval around null value 0.5
+rope <- c(0.48, 0.52)
+theta_null <- 0.5
+
+# Helper function to compute 95% HDI on a fine grid over [0, 1]
+compute_hdi_beta <- function(a, b, cred_mass = 0.95, n_grid = 20001) {
+  grid <- seq(0, 1, length.out = n_grid)
+  dens <- dbeta(grid, a, b)
+  dens_norm <- dens / sum(dens)
+  ord <- order(dens_norm, decreasing = TRUE)
+  cum_prob <- cumsum(dens_norm[ord])
+  cutoff_idx <- which(cum_prob >= cred_mass)[1]
+  hdi_vals <- sort(grid[ord[seq_len(cutoff_idx)]])
+  c(low = hdi_vals[1], high = hdi_vals[length(hdi_vals)])
+}
+
+# Helper function for ROPE probability mass
+rope_prob <- function(a, b, r = rope) {
+  pbeta(r[2], a, b) - pbeta(r[1], a, b)
+}
+
+# Marginal likelihood for Beta prior and Bernoulli data: p(z, N | Beta(a, b))
+marg_lik_beta <- function(z, N, a, b) {
+  exp(lbeta(z + a, N - z + b) - lbeta(a, b))
+}
+
+# Build one column (Prior, Likelihood, Posterior) for Figure 12.4
+build_fig12_4_column <- function(a_prior, b_prior, z, N, col_label) {
+  a_post <- a_prior + z
+  b_post <- b_prior + (N - z)
+  
+  prior_rope_pct <- 100 * rope_prob(a_prior, b_prior)
+  post_rope_pct <- 100 * rope_prob(a_post, b_post)
+  hdi_95 <- compute_hdi_beta(a_post, b_post)
+  
+  p_alt <- marg_lik_beta(z, N, a_prior, b_prior)
+  p_null <- theta_null^N
+  bf_null_over_alt <- p_null / p_alt
+  
+  cat(sprintf(
+    "[%s] z=%d, N=%d | Prior=Beta(%g, %g), Post=Beta(%g, %g) | p(D)=%.4e | BF(null/alt)=%.2f | 95%% HDI=[%.3f, %.3f]\n",
+    col_label, z, N, a_prior, b_prior, a_post, b_post, p_alt,
+    bf_null_over_alt, hdi_95["low"], hdi_95["high"]
+  ))
+  
+  theta_grid <- seq(0.001, 0.999, length.out = 1000)
+  
+  df_prior <- data.frame(
+    theta = theta_grid,
+    y = dbeta(theta_grid, a_prior, b_prior)
+  )
+  df_lik <- data.frame(
+    theta = theta_grid,
+    y = (theta_grid^z) * ((1 - theta_grid)^(N - z))
+  )
+  df_post <- data.frame(
+    theta = theta_grid,
+    y = dbeta(theta_grid, a_post, b_post)
+  )
+  
+  p_prior <- ggplot(df_prior, aes(x = theta, y = y)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.5) +
+    geom_vline(xintercept = rope, linetype = "dashed", linewidth = 0.45) +
+    annotate(
+      "text",
+      x = mean(rope),
+      y = max(df_prior$y) * 0.82,
+      label = sprintf("0.48<%.2f%%<0.52", prior_rope_pct),
+      size = 2.8
+    ) +
+    labs(
+      title = sprintf("%s: Prior Beta(%g, %g)", col_label, a_prior, b_prior),
+      x = expression(theta),
+      y = "Density"
+    ) +
+    theme_minimal(base_size = 9.5)
+  
+  p_lik <- ggplot(df_lik, aes(x = theta, y = y)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.5) +
+    annotate(
+      "text",
+      x = 0.72,
+      y = max(df_lik$y) * 0.78,
+      label = sprintf("Data: z=%d, N=%d\nmax at 0.5", z, N),
+      size = 2.8
+    ) +
+    labs(
+      title = "Likelihood (Bernoulli)",
+      x = expression(theta),
+      y = "p(D | theta)"
+    ) +
+    theme_minimal(base_size = 9.5)
+  
+  p_post <- ggplot(df_post, aes(x = theta, y = y)) +
+    geom_area(fill = "#8FB8CA", alpha = 0.85) +
+    geom_line(color = "#2C5E7A", linewidth = 0.5) +
+    geom_vline(xintercept = rope, linetype = "dashed", linewidth = 0.45) +
+    annotate(
+      "segment",
+      x = hdi_95["low"],
+      xend = hdi_95["high"],
+      y = max(df_post$y) * 0.18,
+      yend = max(df_post$y) * 0.18,
+      linewidth = 1.0,
+      color = "black"
+    ) +
+    annotate(
+      "text",
+      x = mean(rope),
+      y = max(df_post$y) * 0.85,
+      label = sprintf("0.48<%.2f%%<0.52", post_rope_pct),
+      size = 2.8
+    ) +
+    annotate(
+      "text",
+      x = 0.75,
+      y = max(df_post$y) * 0.58,
+      label = sprintf("mode=0.5\np(D)=%.4f\nBF(null)=%.2f", p_alt, bf_null_over_alt),
+      size = 2.7
+    ) +
+    annotate(
+      "text",
+      x = hdi_95["low"],
+      y = max(df_post$y) * 0.25,
+      label = sprintf("%.3f", hdi_95["low"]),
+      size = 2.6
+    ) +
+    annotate(
+      "text",
+      x = hdi_95["high"],
+      y = max(df_post$y) * 0.25,
+      label = sprintf("%.3f", hdi_95["high"]),
+      size = 2.6
+    ) +
+    labs(
+      title = sprintf("Posterior Beta(%g, %g)", a_post, b_post),
+      x = expression(theta),
+      y = "Density"
+    ) +
+    theme_minimal(base_size = 9.5)
+  
+  p_prior / p_lik / p_post
+}
+
+left_col <- build_fig12_4_column(a_prior = 0.01, b_prior = 0.01, z = 1, N = 2, col_label = "Left (Haldane)")
+right_col <- build_fig12_4_column(a_prior = 1.00, b_prior = 1.00, z = 7, N = 14, col_label = "Right (Uniform)")
+
+fig_12_4 <- left_col | right_col
+print(fig_12_4)
+
+
+
+###############################################################################
+# 12.5
+###############################################################################
+
+
+
+library(rjags)
+library(coda)
+library(ggplot2)
+library(patchwork)
+
+# Generate synthetic data matching the four music conditions (20 words per subject)
+set.seed(1222)
+n_subj_per_group <- 15
+n_trials <- 20
+true_omega <- c(0.40, 0.50, 0.51, 0.52)
+true_kappa <- c(25, 25, 25, 25)
+
+group_vec <- rep(1:4, each = n_subj_per_group)
+n_total <- length(group_vec)
+z_vec <- integer(n_total)
+
+for (i in seq_len(n_total)) {
+  g <- group_vec[i]
+  a_ij <- true_omega[g] * (true_kappa[g] - 2) + 1
+  b_ij <- (1 - true_omega[g]) * (true_kappa[g] - 2) + 1
+  theta_ij <- rbeta(1, a_ij, b_ij)
+  z_vec[i] <- rbinom(1, size = n_trials, prob = theta_ij)
+}
+
+# JAGS model with pseudopriors for model index m in {1, 2}
+model_string <- "
+model {
+  m ~ dcat(mPriorProb[])
+  mPriorProb[1] <- 0.5
+  mPriorProb[2] <- 0.5
+
+  for (i in 1:nTotal) {
+    z[i] ~ dbin(theta[i], nTrials[i])
+    theta[i] ~ dbeta(
+      omegaForSubj[i] * (kappa[s[i]] - 2) + 1,
+      (1 - omegaForSubj[i]) * (kappa[s[i]] - 2) + 1
+    )
+    omegaForSubj[i] <- ifelse(m == 1, omegaM1[s[i]], omegaM2)
+  }
+
+  for (j in 1:nGroups) {
+    kappa[j] ~ dgamma(0.01, 0.01)
+  }
+
+  for (j in 1:nGroups) {
+    omegaM1[j] ~ dbeta(
+      ifelse(m == 1, 1.0, omegaM1PseudoA[j]),
+      ifelse(m == 1, 1.0, omegaM1PseudoB[j])
+    )
+    omegaM1PseudoA[j] <- 10.0 * 0.48
+    omegaM1PseudoB[j] <- 10.0 * (1 - 0.48)
+  }
+
+  omegaM2 ~ dbeta(
+    ifelse(m == 2, 1.0, omegaM2PseudoA),
+    ifelse(m == 2, 1.0, omegaM2PseudoB)
+  )
+  omegaM2PseudoA <- 10.0 * 0.48
+  omegaM2PseudoB <- 10.0 * (1 - 0.48)
+}
+"
+
+data_list <- list(
+  z = z_vec,
+  nTrials = rep(n_trials, n_total),
+  s = group_vec,
+  nTotal = n_total,
+  nGroups = 4
+)
+
+inits_fn <- function() {
+  list(
+    m = sample(1:2, 1),
+    omegaM1 = rep(0.5, 4),
+    omegaM2 = 0.5,
+    kappa = rep(20, 4)
+  )
+}
+
+jm <- jags.model(
+  textConnection(model_string),
+  data = data_list,
+  inits = inits_fn,
+  n.chains = 2,
+  n.adapt = 1000
+)
+
+update(jm, n.iter = 2000)
+
+samples <- coda.samples(
+  jm,
+  variable.names = c("m", "omegaM1", "omegaM2"),
+  n.iter = 5000,
+  thin = 2
+)
+
+mat <- as.matrix(samples)
+
+hdi_mcmc <- function(x, cred_mass = 0.95) {
+  x_sorted <- sort(x)
+  n <- length(x_sorted)
+  inc_idx <- floor(cred_mass * n)
+  n_intervals <- n - inc_idx
+  widths <- x_sorted[(inc_idx + 1):n] - x_sorted[seq_len(n_intervals)]
+  best_idx <- which.min(widths)
+  c(low = x_sorted[best_idx], high = x_sorted[best_idx + inc_idx])
+}
+
+m_vec <- mat[, "m"]
+p_m1 <- mean(m_vec == 1)
+p_m2 <- mean(m_vec == 2)
+cat(sprintf("P(M1 Diff Omega | D) = %.3f, P(M2 Same Omega | D) = %.3f\n", p_m1, p_m2))
+
+m1_idx <- which(m_vec == 1)
+w1 <- mat[m1_idx, "omegaM1[1]"]
+w2 <- mat[m1_idx, "omegaM1[2]"]
+w3 <- mat[m1_idx, "omegaM1[3]"]
+w4 <- mat[m1_idx, "omegaM1[4]"]
+
+pairs <- list(
+  "w1 - w2" = w1 - w2,
+  "w1 - w3" = w1 - w3,
+  "w1 - w4" = w1 - w4,
+  "w2 - w3" = w2 - w3,
+  "w2 - w4" = w2 - w4,
+  "w3 - w4" = w3 - w4
+)
+
+diff_plots <- lapply(names(pairs), function(nm) {
+  d_vec <- pairs[[nm]]
+  hdi_val <- hdi_mcmc(d_vec)
+  pct_lt_zero <- 100 * mean(d_vec < 0)
+  pct_gt_zero <- 100 * mean(d_vec > 0)
+  
+  ggplot(data.frame(diff = d_vec), aes(x = diff)) +
+    geom_histogram(bins = 30, fill = "#8FB8CA", color = "white", linewidth = 0.2) +
+    geom_vline(xintercept = 0, linetype = "dotted", linewidth = 0.7) +
+    annotate(
+      "segment",
+      x = hdi_val["low"],
+      xend = hdi_val["high"],
+      y = 0,
+      yend = 0,
+      linewidth = 1.2,
+      color = "black"
+    ) +
+    labs(
+      title = sprintf("%s (%.1f%% < 0 < %.1f%%)", nm, pct_lt_zero, pct_gt_zero),
+      subtitle = sprintf("95%% HDI: [%.3f, %.3f]", hdi_val["low"], hdi_val["high"]),
+      x = nm,
+      y = "Count"
+    ) +
+    theme_minimal(base_size = 9)
+})
+
+top_grid <- (diff_plots[[1]] | diff_plots[[2]] | diff_plots[[3]]) /
+  (diff_plots[[4]] | diff_plots[[5]] | diff_plots[[6]])
+
+n_per_chain <- nrow(samples[[1]])
+trace_steps <- seq_len(min(1000, n_per_chain))
+m_trace <- as.numeric(samples[[1]][trace_steps, "m"])
+
+bottom_trace <- ggplot(
+  data.frame(step = trace_steps, model_idx = m_trace),
+  aes(x = step, y = model_idx)
+) +
+  geom_step(color = "#8FB8CA", linewidth = 0.7) +
+  scale_y_continuous(breaks = c(1, 2), labels = c("1.0 (M1: Diff)", "2.0 (M2: Same)")) +
+  labs(
+    title = sprintf("P(Diff Omega M1 | D) = %.3f, P(Same Omega M2 | D) = %.3f", p_m1, p_m2),
+    x = "Step in Markov chain",
+    y = "Model Index (1, 2)"
+  ) +
+  theme_minimal(base_size = 10)
+
+# Wrap top_grid as one block so heights has length 2 matching the 2 vertical blocks
+fig_12_5 <- wrap_elements(top_grid) / bottom_trace + plot_layout(heights = c(2.2, 1.0))
+print(fig_12_5)
+
+
+
+
+###############################################################################
+#exercise
+###############################################################################
+
+
+
+
+#12.1
+# Data for Exercise 12.1: 7 heads in 24 flips
+z <- 7
+N <- 24
+rope <- c(0.48, 0.52)
+
+# Helper: exact marginal likelihood for Beta-Binomial model
+beta_binom_marg_lik <- function(z, N, a, b) {
+  exp(lbeta(z + a, N - z + b) - lbeta(a, b))
+}
+
+# Helper: exact 95% HDI for a Beta distribution
+beta_hdi <- function(a, b, cred_mass = 0.95) {
+  grid <- seq(1e-6, 1 - 1e-6, length.out = 20000)
+  dens <- dbeta(grid, a, b)
+  dens <- dens / sum(dens)
+  ord <- order(dens, decreasing = TRUE)
+  cum_prob <- cumsum(dens[ord])
+  keep <- grid[ord[seq_len(which(cum_prob >= cred_mass)[1])]]
+  c(low = min(keep), high = max(keep))
+}
+
+# Helper: probability mass inside ROPE for Beta distribution
+beta_rope_mass <- function(a, b, r_low, r_high) {
+  pbeta(r_high, a, b) - pbeta(r_low, a, b)
+}
+
+# (A) Exact spike null hypothesis at theta = 0.5
+p_d_null <- 0.5^z * (1 - 0.5)^(N - z)
+
+# (B) Narrow Beta(2000, 2000) approximation to spike prior
+p_d_spike_approx <- beta_binom_marg_lik(z, N, 2000, 2000)
+
+# (C) & (D) Nearly Haldane prior Beta(0.01, 0.01)
+p_d_haldane <- beta_binom_marg_lik(z, N, 0.01, 0.01)
+bf_haldane_vs_null <- p_d_haldane / p_d_null
+
+prior_rope_haldane <- beta_rope_mass(0.01, 0.01, rope[1], rope[2])
+post_rope_haldane <- beta_rope_mass(z + 0.01, N - z + 0.01, rope[1], rope[2])
+sd_bf_haldane <- prior_rope_haldane / post_rope_haldane
+hdi_haldane <- beta_hdi(z + 0.01, N - z + 0.01, 0.95)
+
+# (E) & (F) Mildly informed prior Beta(2, 4)
+p_d_informed <- beta_binom_marg_lik(z, N, 2, 4)
+bf_informed_vs_null <- p_d_informed / p_d_null
+
+prior_rope_informed <- beta_rope_mass(2, 4, rope[1], rope[2])
+post_rope_informed <- beta_rope_mass(z + 2, N - z + 4, rope[1], rope[2])
+sd_bf_informed <- prior_rope_informed / post_rope_informed
+hdi_informed <- beta_hdi(z + 2, N - z + 4, 0.95)
+
+cat(sprintf("(A) Exact spike p(D|null): %.6e\n", p_d_null))
+cat(sprintf("(B) Beta(2000,2000) p(D):    %.6e\n", p_d_spike_approx))
+cat(sprintf("(C) Haldane BF (M1/M0):    %.6f | p(D): %.6e\n", bf_haldane_vs_null, p_d_haldane))
+cat(sprintf("(D) Haldane Savage-Dickey: %.6f\n", sd_bf_haldane))
+cat(sprintf("(E) Informed BF (M1/M0):   %.6f | p(D): %.6e\n", bf_informed_vs_null, p_d_informed))
+cat(sprintf("(F) Informed Savage-Dickey:%.6f\n", sd_bf_informed))
+cat(sprintf("(G) Haldane 95%% HDI: [%.4f, %.4f] | Informed 95%% HDI: [%.4f, %.4f]\n",
+            hdi_haldane["low"], hdi_haldane["high"],
+            hdi_informed["low"], hdi_informed["high"]))
+
+
+#12.2
+
+library(rjags)
+library(coda)
+
+# Simulate four-group memory recall data (20 words per subject)
+set.seed(1222)
+n_per_group <- 15
+n_trials <- 20
+true_omega <- c(0.40, 0.50, 0.51, 0.52)
+true_kappa <- c(25, 25, 25, 25)
+
+s_vec <- rep(1:4, each = n_per_group)
+n_total <- length(s_vec)
+z_vec <- integer(n_total)
+
+for (i in seq_len(n_total)) {
+  g <- s_vec[i]
+  a_ij <- true_omega[g] * (true_kappa[g] - 2) + 1
+  b_ij <- (1 - true_omega[g]) * (true_kappa[g] - 2) + 1
+  z_vec[i] <- rbinom(1, size = n_trials, prob = rbeta(1, a_ij, b_ij))
+}
+
+# Helper function to compute 95% HDI
+hdi_mcmc <- function(x, cred_mass = 0.95) {
+  xs <- sort(x)
+  n <- length(xs)
+  inc <- floor(cred_mass * n)
+  widths <- xs[(inc + 1):n] - xs[seq_len(n - inc)]
+  idx <- which.min(widths)
+  c(low = xs[idx], high = xs[idx + inc])
+}
+
+# Run hierarchical model comparison for a specified partition mode:
+# partition_mode = "all_diff" -> M1 has 4 distinct omega[1:4] (Exercise 12.2A)
+# partition_mode = "g1_vs_234" -> M1 sets omega[3] = omega[2], omega[4] = omega[2] (Exercise 12.2C)
+run_music_partition_model <- function(partition_mode = c("all_diff", "g1_vs_234")) {
+  partition_mode <- match.arg(partition_mode)
+  
+  partition_block <- if (partition_mode == "all_diff") {
+    "
+    for (j in 1:nGroups) {
+      omegaM1Raw[j] ~ dbeta(
+        ifelse(m == 1, 1.0, pseudoA),
+        ifelse(m == 1, 1.0, pseudoB)
+      )
+      omegaM1[j] <- omegaM1Raw[j]
+    }
+    "
+  } else {
+    "
+    for (j in 1:2) {
+      omegaM1Raw[j] ~ dbeta(
+        ifelse(m == 1, 1.0, pseudoA),
+        ifelse(m == 1, 1.0, pseudoB)
+      )
+      omegaM1[j] <- omegaM1Raw[j]
+    }
+    omegaM1[3] <- omegaM1[2]
+    omegaM1[4] <- omegaM1[2]
+    "
+  }
+  
+  model_str <- paste0("
+  model {
+    m ~ dcat(mPrior[])
+    mPrior[1] <- 0.5
+    mPrior[2] <- 0.5
+
+    for (i in 1:nTotal) {
+      z[i] ~ dbin(theta[i], nTrials[i])
+      theta[i] ~ dbeta(
+        omegaSubj[i] * (kappa[s[i]] - 2) + 1,
+        (1 - omegaSubj[i]) * (kappa[s[i]] - 2) + 1
+      )
+      omegaSubj[i] <- ifelse(m == 1, omegaM1[s[i]], omegaM2)
+    }
+
+    for (j in 1:nGroups) {
+      kappa[j] ~ dgamma(0.01, 0.01)
+    }
+
+    pseudoA <- 10.0 * 0.48
+    pseudoB <- 10.0 * (1 - 0.48)
+  ", partition_block, "
+    omegaM2 ~ dbeta(
+      ifelse(m == 2, 1.0, pseudoA),
+      ifelse(m == 2, 1.0, pseudoB)
+    )
+  }
+  ")
+  
+  jm <- jags.model(
+    textConnection(model_str),
+    data = list(
+      z = z_vec,
+      nTrials = rep(n_trials, n_total),
+      s = s_vec,
+      nTotal = n_total,
+      nGroups = 4
+    ),
+    n.chains = 2,
+    n.adapt = 1000,
+    quiet = TRUE
+  )
+  update(jm, n.iter = 2000)
+  
+  samp <- coda.samples(
+    jm,
+    variable.names = c("m", "omegaM1", "omegaM2"),
+    n.iter = 5000,
+    thin = 2
+  )
+  mat <- as.matrix(samp)
+  
+  p_m1 <- mean(mat[, "m"] == 1)
+  p_m2 <- mean(mat[, "m"] == 2)
+  m1_rows <- which(mat[, "m"] == 1)
+  
+  w1 <- mat[m1_rows, "omegaM1[1]"]
+  w2 <- mat[m1_rows, "omegaM1[2]"]
+  w3 <- mat[m1_rows, "omegaM1[3]"]
+  w4 <- mat[m1_rows, "omegaM1[4]"]
+  
+  list(
+    mode = partition_mode,
+    p_m1 = p_m1,
+    p_m2 = p_m2,
+    hdi_w1_w2 = hdi_mcmc(w1 - w2),
+    hdi_w1_w4 = hdi_mcmc(w1 - w4),
+    hdi_w2_w3 = hdi_mcmc(w2 - w3)
+  )
+}
+
+res_12_2a <- run_music_partition_model("all_diff")
+res_12_2c <- run_music_partition_model("g1_vs_234")
+
+cat(sprintf("[12.2A all_diff]  P(M1)=%.3f, P(M2)=%.3f | w1-w2 95%% HDI=[%.3f, %.3f]\n",
+            res_12_2a$p_m1, res_12_2a$p_m2,
+            res_12_2a$hdi_w1_w2["low"], res_12_2a$hdi_w1_w2["high"]))
+cat(sprintf("[12.2C g1_vs_234] P(M1)=%.3f, P(M2)=%.3f | w1-w2 95%% HDI=[%.3f, %.3f] | w2-w3 95%% HDI=[%.3f, %.3f]\n",
+            res_12_2c$p_m1, res_12_2c$p_m2,
+            res_12_2c$hdi_w1_w2["low"], res_12_2c$hdi_w1_w2["high"],
+            res_12_2c$hdi_w2_w3["low"], res_12_2c$hdi_w2_w3["high"]))
+
+
+
+
+#Part11 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
