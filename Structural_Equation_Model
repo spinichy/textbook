@@ -1361,3 +1361,286 @@ mysem2a <- paste(
 
 obj.mysem2a <- sem(mysem2a, data = f4structure)
 anova(obj.mymode2, obj.mysem2a)
+
+
+
+#직접,간접,총효과 모수 생성
+library(lavaan)
+
+# Define structural equation model with two parallel mediators
+mysem4 <- '
+  # Factor loadings (LAMBDA-X)
+  X =~ X1 + X2 + X3 + X4 + X5
+
+  # Factor loadings (LAMBDA-Y)
+  M1 =~ X6 + X7 + X8 + X9 + X10
+  M2 =~ X11 + X12 + X13 + X14 + X15
+  Y =~ X16 + X17 + X18 + X19 + X20
+
+  # Variances of exogenous observed indicators (THETA-delta)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3; X4 ~~ X4; X5 ~~ X5
+
+  # Variances of endogenous observed indicators (THETA-epsilon)
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8; X9 ~~ X9; X10 ~~ X10
+  X11 ~~ X11; X12 ~~ X12; X13 ~~ X13; X14 ~~ X14; X15 ~~ X15
+  X16 ~~ X16; X17 ~~ X17; X18 ~~ X18; X19 ~~ X19; X20 ~~ X20
+
+  # Exogenous latent variable influencing endogenous variables (GAMMA)
+  M1 ~ g1 * X; M2 ~ g2 * X; Y ~ g3 * X
+
+  # Endogenous mediators influencing outcome Y (BETA)
+  Y ~ b1 * M1 + b2 * M2
+
+  # Variance of exogenous latent variable (PHI)
+  X ~~ X
+
+  # Variances and covariance of endogenous disturbances (PSI)
+  M1 ~~ M1; M2 ~~ M2; Y ~~ Y; M1 ~~ M2
+
+  # Means of exogenous variables (marker indicators fixed to 0, others free)
+  X1 ~ 0; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1; X ~ 1
+
+  # Intercepts of endogenous variables (marker indicators fixed to 0, others free)
+  X6 ~ 0; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1; M1 ~ 1
+  X11 ~ 0; X12 ~ 1; X13 ~ 1; X14 ~ 1; X15 ~ 1; M2 ~ 1
+  X16 ~ 0; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1; Y ~ 1
+
+  # Defined parameters for direct, indirect, total, and differential indirect effects
+  DE := g3
+  IE1 := g1 * b1
+  IE2 := g2 * b2
+  IE := IE1 + IE2
+  TE := DE + IE
+  diff.IE := IE1 - IE2
+'
+
+# Fit the model to data (replace `dat` with your data.frame)
+obj.mysem4 <- sem(mysem4, data = f4structure, meanstructure = TRUE)
+
+# Summarize estimates, standard errors, z/p-values, and defined effects
+summary(obj.mysem4, standardized = TRUE, fit.measures = TRUE)
+
+
+#동등성제약
+library(lavaan)
+
+# Model with equality constraints on factor loadings within each latent construct
+mysem3b <- '
+  # Factor loadings (LAMBDA-X) with equality constraint l1_
+  X =~ l1_*X1 + l1_*X2 + l1_*X3 + l1_*X4 + l1_*X5
+
+  # Factor loadings (LAMBDA-Y) with equality constraints l2_, l3_, l4_
+  M1 =~ l2_*X6 + l2_*X7 + l2_*X8 + l2_*X9 + l2_*X10
+  M2 =~ l3_*X11 + l3_*X12 + l3_*X13 + l3_*X14 + l3_*X15
+  Y  =~ l4_*X16 + l4_*X17 + l4_*X18 + l4_*X19 + l4_*X20
+
+  # Variances of exogenous observed indicators (THETA-delta)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3; X4 ~~ X4; X5 ~~ X5
+
+  # Variances of endogenous observed indicators (THETA-epsilon)
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8; X9 ~~ X9; X10 ~~ X10
+  X11 ~~ X11; X12 ~~ X12; X13 ~~ X13; X14 ~~ X14; X15 ~~ X15
+  X16 ~~ X16; X17 ~~ X17; X18 ~~ X18; X19 ~~ X19; X20 ~~ X20
+
+  # Exogenous latent variable influencing endogenous variables (GAMMA)
+  M1 ~ g1*X; M2 ~ g2*X; Y ~ g3*X
+
+  # Endogenous mediators influencing outcome Y (BETA)
+  Y ~ b1*M1 + b2*M2
+
+  # Variance of exogenous latent variable (PHI)
+  X ~~ X
+
+  # Variances and covariance of endogenous disturbances (PSI)
+  M1 ~~ M1; M2 ~~ M2; Y ~~ Y; M1 ~~ M2
+
+  # Means of exogenous variables
+  X1 ~ 0; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1; X ~ 1
+
+  # Intercepts of endogenous variables
+  X6 ~ 0; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1; M1 ~ 1
+  X11 ~ 0; X12 ~ 1; X13 ~ 1; X14 ~ 1; X15 ~ 1; M2 ~ 1
+  X16 ~ 0; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1; Y ~ 1
+
+  # Defined parameters for direct, indirect, total, and differential indirect effects
+  DE      := g3
+  IE1     := g1 * b1
+  IE2     := g2 * b2
+  IE      := IE1 + IE2
+  TE      := DE + IE
+  diff.IE := IE1 - IE2
+'
+
+# Fit the constrained model to data
+obj.mysem3b <- sem(mysem3b, data = f4structure, meanstructure = TRUE)
+
+
+library(lavaan)
+
+# Append mean and intercept specifications to baseline model syntax `mysem1`
+mysem3 <- paste(
+  mysem1a,
+  "
+  # Means of exogenous variables
+  X1 ~ 0; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1; X ~ 1
+
+  # Intercepts of endogenous variables
+  X6 ~ 0; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1; M1 ~ 1
+  X11 ~ 0; X12 ~ 1; X13 ~ 1; X14 ~ 1; X15 ~ 1; M2 ~ 1
+  X16 ~ 0; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1; Y ~ 1
+  ",
+  sep = "\n"
+)
+
+# Fit structural equation model on `f4structure`
+obj.mysem3 <- sem(mysem3, data = f4structure)
+
+# Inspect fit measures, standardized estimates, and intercepts
+summary(obj.mysem3, fit.measures = TRUE, standardized = TRUE)
+# Chi-square difference test against the baseline model (obj.mysem3)
+anova(obj.mysem3, obj.mysem3b)
+
+# Summarize fit measures, standardized estimates, and defined parameters
+summary(obj.mysem3b, fit.measures = TRUE, standardized = TRUE)
+
+
+
+#측정오차가 인과관계 추정에 미치는 영향
+
+
+library(lavaan)
+
+# 1. Load data and inspect sample covariance matrix (Page 169)
+pm <- read.csv(file = "sem_with_reliability.csv", header = TRUE)
+cov(pm)
+
+# 2. Model 1: Zero measurement error on observed variables (Page 170)
+merror1 <- "
+  # Factor loadings (LAMBDA-X)
+  X =~ x
+
+  # Factor loadings (LAMBDA-Y)
+  Y =~ y
+
+  # Measurement error variances (THETA-delta, THETA-epsilon)
+  x ~~ 0*x
+  y ~~ 0*y
+
+  # Structural regression path (GAMMA)
+  Y ~ X
+
+  # Latent variances (PHI, PSI)
+  X ~~ X
+  Y ~~ Y
+"
+
+obj.merror1 <- sem(merror1, data = pm)
+summary(obj.merror1, fit.measures = TRUE, standardized = TRUE)
+
+# 3. Model 2: Half of observed variance is measurement error (Page 171)
+merror2 <- "
+  # Factor loadings (LAMBDA-X)
+  X =~ x
+
+  # Factor loadings (LAMBDA-Y)
+  Y =~ y
+
+  # Fixed measurement error variances (THETA-delta, THETA-epsilon)
+  x ~~ 0.50*x
+  y ~~ 0.50*y
+
+  # Structural regression path (GAMMA)
+  Y ~ X
+
+  # Latent variances (PHI, PSI)
+  X ~~ X
+  Y ~~ Y
+"
+
+obj.merror2 <- sem(merror2, data = pm)
+summary(obj.merror2, fit.measures = TRUE, standardized = TRUE)
+
+
+
+library(lavaan)
+
+# Define simulation function across fixed uniqueness proportions
+my.simulation.function <- function(myuniqueness) {
+  temp.merror <- "
+    X =~ x
+    Y =~ y
+    Y ~ X
+    X ~~ X
+    Y ~~ Y
+  "
+  myupdate1 <- paste0("x ~~ ", myuniqueness, "*x\n")
+  myupdate2 <- paste0("y ~~ ", myuniqueness, "*y\n")
+  
+  # Fit SEM with fixed measurement error variances on x and y
+  mysemresult <- sem(paste0(temp.merror, myupdate1, myupdate2), data = pm)
+  
+  # Extract regression row (Y ~ X) and append uniqueness value
+  temp.para <- parameterEstimates(mysemresult)[3, ]
+  temp.para$uniqueness <- myuniqueness
+  temp.para
+}
+
+# Run simulation for uniqueness values from 0.01 to 0.70 in 0.01 increments
+m.error.sim <- my.simulation.function(0.01)
+for (i in 2:70) {
+  myuniqueness <- 0.01 * i
+  m.error.sim <- rbind(m.error.sim, my.simulation.function(myuniqueness))
+}
+
+# Plot 2x2 diagnostic panels (Figure 4-4)
+par(mfrow = c(2, 2))
+
+# 1. Path estimate (gamma)
+plot(
+  m.error.sim$uniqueness,
+  m.error.sim$est,
+  type = "l",
+  xlab = "고유분산의 비율",
+  ylab = expression(gamma),
+  main = "Y에 대한 X의 효과"
+)
+
+# 2. Standard error of gamma
+plot(
+  m.error.sim$uniqueness,
+  m.error.sim$se,
+  type = "l",
+  xlab = "고유분산의 비율",
+  ylab = expression(paste("SE(", gamma, ")", sep = "")),
+  main = "Y에 대한 X의 효과의 표준오차"
+)
+
+# 3. z-statistic and critical threshold (+/- 1.96)
+plot(
+  m.error.sim$uniqueness,
+  m.error.sim$z,
+  type = "l",
+  xlab = "고유분산의 비율",
+  ylab = expression(paste(italic("z"), "(", gamma, ")", sep = "")),
+  main = "Y에 대한 X의 효과 테스트 통계치"
+)
+abline(h = 1.96, lty = 2)
+text(0.2, 1.97, expression(paste("critical ", italic("z"), sep = "")))
+
+# 4. p-value and significance level (0.05)
+plot(
+  m.error.sim$uniqueness,
+  m.error.sim$pvalue,
+  type = "l",
+  xlab = "고유분산의 비율",
+  ylab = expression(paste("Prob(", gamma, ")", sep = "")),
+  main = "Y에 대한 X의 효과의 통계적 유의도"
+)
+abline(h = 0.05, lty = 2)
+text(0.20, 0.049, expression(paste(alpha, " = .05", sep = "")))
+
+par(mfrow = c(1, 1))
+
+
+
+#Part5 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
