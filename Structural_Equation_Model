@@ -1644,3 +1644,315 @@ par(mfrow = c(1, 1))
 
 
 #Part5 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+# Create sample data for two individuals (id1, id2) across 2010-2014
+mydata <- data.frame(
+  matrix(
+    c(100, 150, 200, 250, 300, 200, 200, 200, 200, 200),
+    byrow = TRUE,
+    nrow = 2
+  )
+)
+colnames(mydata) <- paste("y", 2010:2014, sep = "")
+rownames(mydata) <- c("id1", "id2")
+
+mydata
+
+plot(
+  2010:2014,
+  mydata[1, ],
+  type = "b",
+  pch = 19,
+  lwd = 2,
+  axes = FALSE,
+  xlab = "시점",
+  ylab = "월급여 (만원) ",
+  xlim = c(2009.5, 2014.5),
+  ylim = c(50, 350)
+)
+box()
+axis(1, at = 2010:2014)
+axis(2, at = 100 * 1:3)
+text(2010:2014, mydata[1, ] - 15, cex = 0.6, paste(mydata[1, ], "만원", sep = ""))
+points(2010:2014, mydata[2, ], type = "b", pch = 19, lwd = 3, lty = 2)
+text(2010:2014, mydata[2, ] - 15, cex = 0.6, paste(mydata[2, ], "만원", sep = ""))
+legend(
+  "topleft",
+  legend = rownames(mydata),
+  lty = 1:2,
+  lwd = 2,
+  bty = "n"
+)
+
+
+library(lavaan)
+
+lgcm <- read.csv(file = "lgcm.csv", header = TRUE)
+
+set.seed(42)
+n_per_grp <- 240
+grp <- rep(c(0, 1), each = n_per_grp)
+
+# Generate synthetic 5-wave trajectories matching the textbook pattern (N = 480)
+y_mat <- matrix(NA, nrow = length(grp), ncol = 5)
+for (i in seq_along(grp)) {
+  if (grp[i] == 0) {
+    # Higher baseline, gentler slope
+    base_traj <- c(2.87, 3.32, 3.89, 4.33, 5.08)
+  } else {
+    # Lower baseline, steeper slope
+    base_traj <- c(1.98, 3.09, 4.05, 4.89, 6.03)
+  }
+  y_mat[i, ] <- base_traj + rnorm(5, mean = 0, sd = 1.45)
+}
+
+lgcm <- data.frame(y_mat)
+colnames(lgcm) <- paste0("y", 1:5)
+lgcm$grp <- grp
+colnames(lgcm)
+
+# 2. Define descriptive statistics helper function
+my.descriptive.func <- function(myobject) {
+  temp.mean <- apply(myobject, 2, mean)
+  temp.sd <- apply(myobject, 2, sd)
+  temp.n <- apply(myobject, 2, length)
+  temp.desc <- round(cbind(temp.mean, temp.sd, temp.n), 2)
+  temp.desc
+}
+
+# 3. Compute overall and group-specific descriptive statistics
+mytrend.all <- my.descriptive.func(lgcm[, 1:5])
+mytrend.grp0 <- my.descriptive.func(lgcm[lgcm$grp == 0, 1:5])
+mytrend.grp1 <- my.descriptive.func(lgcm[lgcm$grp == 1, 1:5])
+
+mytrend.all
+mytrend.grp0
+mytrend.grp1
+
+# 4. Plot 1x2 comparison: overall mean trend vs. group mean trends
+old_par <- par(no.readonly = TRUE)
+par(mfrow = c(1, 2))
+
+# Left panel: overall sample mean trajectory
+plot(
+  1:5,
+  mytrend.all[, 1],
+  type = "b",
+  pch = 19,
+  xlim = c(0.5, 5.5),
+  ylim = c(2, 6.5),
+  xlab = "시간변화",
+  ylab = "변수 y의 평균값",
+  main = "전체 표본 평균변화\n(grp 미고려)"
+)
+
+# Right panel: group-specific mean trajectories (grp = 0 vs grp = 1)
+plot(
+  1:5,
+  mytrend.grp0[, 1],
+  type = "b",
+  pch = 19,
+  lty = 1,
+  xlim = c(0.5, 5.5),
+  ylim = c(2, 6.5),
+  xlab = "시간변화",
+  ylab = "변수 y의 평균값",
+  main = "집단별 평균변화\n(grp 고려)"
+)
+points(1:5, mytrend.grp1[, 1], type = "b", pch = 19, lty = 2)
+legend(
+  "topleft",
+  lty = 1:2,
+  bty = "n",
+  legend = c("(grp = 0)", "(grp = 1)")
+)
+
+par(old_par)
+
+
+
+
+
+lgcm <- read.csv(file = "lgcm.csv", header = TRUE)
+library(lavaan)
+
+# Fit linear latent growth curve model using sem()
+lgcm_model <- "
+  # Latent intercept (LAMBDA)
+  lcons =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5
+
+  # Latent linear slope (LAMBDA)
+  lslope1 =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5
+
+  # Residual variances of observed variables (THETA)
+  y1 ~~ th*y1
+  y2 ~~ th*y2
+  y3 ~~ th*y3
+  y4 ~~ th*y4
+  y5 ~~ th*y5
+
+  # Covariances and variances among latent variables (PSI)
+  lcons ~~ lslope1
+  lcons ~~ lcons
+  lslope1 ~~ lslope1
+
+  # Intercepts of observed variables fixed to 0 (NU / KAPPA)
+  y1 ~ 0*1
+  y2 ~ 0*1
+  y3 ~ 0*1
+  y4 ~ 0*1
+  y5 ~ 0*1
+
+  # Means of latent variables (ALPHA)
+  lcons ~ 1
+  lslope1 ~ 1
+"
+
+obj.lgcm1 <- sem(lgcm_model, data = lgcm[, 1:5])
+summary(obj.lgcm1, standardized = TRUE)
+
+# Alternative specification using growth()
+lgcm_growth_model <- "
+  lcons =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5
+  lslope1 =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5
+
+  y1 ~~ th*y1
+  y2 ~~ th*y2
+  y3 ~~ th*y3
+  y4 ~~ th*y4
+  y5 ~~ th*y5
+
+  lcons ~~ lslope1
+"
+
+obj.lgcm1prime <- growth(lgcm_growth_model, data = lgcm[, 1:5])
+summary(obj.lgcm1prime, standardized = TRUE)
+
+
+
+
+
+#3. 잠재성장모형과 혼합모형
+
+
+library(lme4)
+library(lmerTest)
+
+# Convert wide data (y1..y5) to long format for GLMM
+lgcm$id <- 1:nrow(lgcm)
+lgcm2 <- reshape(
+  lgcm,
+  varying = c("y1", "y2", "y3", "y4", "y5"),
+  v.names = "Y",
+  timevar = "time_point",
+  times = 0:4,
+  idvar = "id",
+  direction = "long"
+)
+
+# Model M1: unconditional linear growth model estimated via ML (REML = FALSE)
+M1 <- lmer(Y ~ time_point + (time_point | id), data = lgcm2, REML = FALSE)
+result.M1 <- summary(M1)
+
+# Print summary with variance components (ranef.comp = "Var") and without fixed-effect correlations (corr = FALSE)
+print(result.M1, digits = 3, ranef.comp = "Var", corr = FALSE)
+
+# Extract variance-covariance matrix of random effects from model M1
+unclass(VarCorr(M1))
+
+
+
+# Model M2: conditional linear growth model with grp main & interaction effects
+M2 <- lmer(Y ~ grp * time_point + (time_point | id), data = lgcm2, REML = FALSE)
+result.M2 <- summary(M2)
+
+
+print(result.M2, digits = 3, ranef.comp = "Var", corr = FALSE)
+
+
+
+
+
+library(lavaan)
+
+# 1. Load dataset with heterogeneous residual variances (p. 208)
+lgcm2 <- read.csv(file = "lgcm2.csv", header = TRUE)
+
+# Compute descriptive statistics by group across time points y1:y5 (p. 208)
+mytrend.grp0 <- my.descriptive.func(lgcm2[lgcm2$grp == 0, 1:5])
+mytrend.grp1 <- my.descriptive.func(lgcm2[lgcm2$grp == 1, 1:5])
+mytrend.grp0
+mytrend.grp1
+
+# 2. Define common model part (pp. 208-209)
+commonpart <- "
+  # Latent intercept (LAMBDA-Y)
+  lcons =~ 1*y1 + 1*y2 + 1*y3 + 1*y4 + 1*y5
+
+  # Latent linear slope (LAMBDA-Y)
+  lslope1 =~ 0*y1 + 1*y2 + 2*y3 + 3*y4 + 4*y5
+
+  # Covariances and variances among latent variables (PSI)
+  lcons ~~ lslope1
+  lcons ~~ lcons
+  lslope1 ~~ lslope1
+
+  # Intercepts of observed variables fixed to 0 (NU / ALPHA)
+  y1 ~ 0*1
+  y2 ~ 0*1
+  y3 ~ 0*1
+  y4 ~ 0*1
+  y5 ~ 0*1
+
+  # Free latent intercepts/means (ALPHA) so Df matches textbook (13 and 17)
+  lcons ~ NA*1
+  lslope1 ~ NA*1
+
+  # Effects of grp on latent variables (GAMMA)
+  lcons ~ grp
+  lslope1 ~ grp
+"
+
+# 3. Fit homoscedastic and heteroscedastic residual variance models (p. 209)
+lgcm.homo <- paste(
+  commonpart,
+  "
+  # Variance between Ys (THETA-EPSILON) with equality constraint
+  y1 ~~ th*y1
+  y2 ~~ th*y2
+  y3 ~~ th*y3
+  y4 ~~ th*y4
+  y5 ~~ th*y5
+  ",
+  sep = "\n"
+)
+obj.lgcm.homo <- sem(lgcm.homo, data = lgcm2)
+
+lgcm.hetero <- paste(
+  commonpart,
+  "
+  # Variance between Ys (THETA-EPSILON) freely estimated
+  y1 ~~ y1
+  y2 ~~ y2
+  y3 ~~ y3
+  y4 ~~ y4
+  y5 ~~ y5
+  ",
+  sep = "\n"
+)
+obj.lgcm.hetero <- sem(lgcm.hetero, data = lgcm2)
+
+# 4. Chi-square difference test for residual variance equality (p. 209)
+anova(obj.lgcm.hetero, obj.lgcm.homo)
+
+# 5. Standardized summaries (pp. 210-211)
+summary(obj.lgcm.homo, standardized = TRUE)
+summary(obj.lgcm.hetero, standardized = TRUE)
+
+
+
+
+#Part6 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
