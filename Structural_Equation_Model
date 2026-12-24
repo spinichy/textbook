@@ -2399,3 +2399,793 @@ anova(obj.mySEM3c, obj.mySEM3d)
 
 
 #Part7 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+# 1. ML이 아닌 대안적 우도 함수 소개
+
+# Load required package for structural equation modeling
+library(lavaan)
+
+# Set working directory and load dataset
+f2structure <- read.csv(file = "F2structure.csv", header = TRUE)
+
+# Inspect first rows and summary statistics
+head(f2structure)
+summary(f2structure)
+
+
+
+
+# Load required package for structural equation modeling
+library(lavaan)
+
+# Check distribution of X8 with histogram and dashed normal curve
+hist(f2structure$X8, breaks = 6, prob = TRUE, xlab = "X8", main = "")
+curve(
+  dnorm(x, mean = mean(f2structure$X8), sd = sd(f2structure$X8)),
+  lty = 2,
+  add = TRUE,
+  yaxt = "n"
+)
+
+# Specify the two-factor CFA model (exact book code)
+mycfa <- "
+  # Factor loadings (LAMBDA)
+  F1 =~ X1 + X2 + X3; F2 =~ X6 + X7 + X8
+  # Covariances between latent variables (PHI)
+  F1 ~~ F1; F2 ~~ F2; F1 ~~ F2
+  # Covariances between observed variables (THETA)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8
+  # Intercepts of observed variables (KAPPA)
+  X1 ~ 1; X2 ~ 1; X3 ~ 1
+  X6 ~ 1; X7 ~ 1; X8 ~ 1
+"
+
+# Fit CFA using Maximum Likelihood (ML)
+obj.mycfa.ML <- sem(mycfa, data = f2structure, estimator = "ML")
+summary(obj.mycfa.ML, fit.measures = TRUE)
+
+
+
+# Fit the CFA model using Weighted Least Squares (WLS / ADF)
+obj.mycfa.WLS <- sem(mycfa, data = f2structure, estimator = "WLS")
+
+# Print summary including fit measures
+summary(obj.mycfa.WLS, fit.measures = TRUE)
+
+
+
+# Load required package for structural equation modeling
+library(lavaan)
+
+# Specify the exact CFA model from the book
+mycfa <- "
+  # Factor loadings (LAMBDA)
+  F1 =~ X1 + X2 + X3; F2 =~ X6 + X7 + X8
+  # Covariances between latent variables (PHI)
+  F1 ~~ F1; F2 ~~ F2; F1 ~~ F2
+  # Covariances between observed variables (THETA)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8
+  # Intercepts of observed variables (KAPPA)
+  X1 ~ 1; X2 ~ 1; X3 ~ 1
+  X6 ~ 1; X7 ~ 1; X8 ~ 1
+"
+
+# Fit CFA reproducing the book's exact syntax (without ordered argument)
+obj.mycfa.WLSMV <- sem(mycfa, data = f2structure, estimator = "WLSMV")
+
+# Print summary including fit measures
+summary(obj.mycfa.WLSMV, fit.measures = TRUE)
+
+
+
+# Compare model fit indices across ML, WLS, and WLSMV
+modelfit.ML <- fitMeasures(obj.mycfa.ML)[c("chisq", "df", "pvalue")]
+modelfit.WLS <- fitMeasures(obj.mycfa.WLS)[c("chisq", "df", "pvalue")]
+modelfit.WLSMV <- fitMeasures(obj.mycfa.WLSMV)[c("chisq.scaled", "df.scaled", "pvalue.scaled")]
+
+# Print combined comparison table with 4 digits
+print(rbind(modelfit.ML, modelfit.WLS, modelfit.WLSMV), digits = 4)
+
+
+
+# Extract parameter estimates (est, se, z) for ML, WLS, and WLSMV
+para.ML <- parameterEstimates(obj.mycfa.ML)[, 1:6]
+para.WLS <- parameterEstimates(obj.mycfa.WLS)[, 4:6]
+para.WLSMV <- parameterEstimates(obj.mycfa.WLSMV)[, 4:6]
+
+# Rename columns to identify each estimator
+colnames(para.ML)[4:6] <- paste("ML", colnames(para.ML)[4:6], sep = ".")
+colnames(para.WLS) <- paste("WLS", colnames(para.WLS), sep = ".")
+colnames(para.WLSMV) <- paste("WLSMV", colnames(para.WLSMV), sep = ".")
+
+# Combine and print side-by-side comparison table
+para.ML.WLS.WLSMV <- cbind(para.ML, para.WLS, para.WLSMV)
+print(para.ML.WLS.WLSMV, digits = 3)
+
+
+#2. 서열 범주형 자료를 활용한 확증적 인지분석
+
+
+
+# Load data containing continuous, binary, ordinal, and group variables
+catevar <- read.csv(file = "categorical_variable.csv", header = TRUE)
+
+# Inspect column names
+colnames(catevar)
+
+
+# Select binary and ordinal indicator columns (4th to 9th columns)
+mycatelist <- colnames(catevar)[4:9]
+
+# Convert selected columns into ordered factors for categorical SEM/CFA
+catevar[, mycatelist] <- lapply(X = catevar[, mycatelist],FUN =  ordered)
+
+str(catevar)
+
+
+# Complete CFA model specification combining continuous, binary, and ordinal indicators
+mycateCFA <- "
+  # Loadings (LAMBDA)
+  CONT =~ cont1 + cont2 + cont3
+  BIN =~ bin1 + bin2 + bin3
+  ORDINAL =~ ordinal1 + ordinal2 + ordinal3
+
+  # Variances of observed vars (THETA)
+  cont1 ~~ cont1; cont2 ~~ cont2; cont3 ~~ cont3
+
+  # (Co)Variances among latent vars (PHI)
+  CONT ~~ CONT; BIN ~~ BIN; ORDINAL ~~ ORDINAL
+  CONT ~~ BIN; CONT ~~ ORDINAL; BIN ~~ ORDINAL
+
+  # Intercepts of observed vars (KAPPA)
+  cont1 ~ 1; cont2 ~ 1; cont3 ~ 1
+"
+
+
+
+# Fit mixed-indicator CFA (continuous + binary/ordinal) using WLSMV
+obj.mycateCFA <- sem(
+  model = mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV"
+)
+
+# Print parameter estimates and fit measures
+summary(obj.mycateCFA, fit.measures = TRUE)
+
+
+
+
+# Define latent variable grid for BIN
+myBIN <- 0.1 * (-50:50)
+
+# Extract parameter estimates table once to avoid repeated calls
+pe <- parameterEstimates(obj.mycateCFA)
+pe
+# Extract thresholds (tau) and factor loadings (lambda) for binary indicators
+mytau1 <- pe[22, 4]
+mytau2 <- pe[23, 4]
+mytau3 <- pe[24, 4]
+
+mylambda1 <- pe[4, 4]
+mylambda2 <- pe[5, 4]
+mylambda3 <- pe[6, 4]
+
+# Compute predicted probabilities using the logistic curve from the snippet
+mypred1 <- 1 / (1 + exp(-myBIN * mylambda1))
+mypred2 <- 1 / (1 + exp(-myBIN * mylambda2))
+mypred3 <- 1 / (1 + exp(-myBIN * mylambda3))
+
+# Plot curves and threshold reference lines
+plot(
+  myBIN, mypred1,
+  axes = FALSE,
+  type = "l",
+  xlab = "잠재변수 BIN의 값",
+  ylab = "관측변수의 확률",
+  main = "",
+  lty = 1,
+  col = "red"
+)
+axis(1, at = -5:5)
+axis(2, at = c(0, 1), labels = c("1", "2"))
+abline(v = mytau1, lty = 2, lwd = 2, col = "red")
+
+points(myBIN, mypred2, type = "l", lty = 1, col = "blue")
+abline(v = mytau2, lty = 2, lwd = 2, col = "blue")
+
+points(myBIN, mypred3, type = "l", lty = 1, col = "green")
+abline(v = mytau3, lty = 2, lwd = 2, col = "green")
+
+legend(
+  "topleft",
+  legend = c("bin1", "bin2", "bin3"),
+  fill = c("red", "blue", "green"),
+  bty = "n"
+)
+
+
+
+# Define latent variable grid for BIN
+myBIN <- 0.1 * (-50:50)
+
+# Extract parameter estimates table
+pe <- parameterEstimates(obj.mycateCFA)
+
+# Extract thresholds (tau) and factor loadings (lambda) for binary indicators
+mytau <- pe$est[pe$lhs %in% c("bin1", "bin2", "bin3") & pe$op == "|"]
+mylambda <- pe$est[pe$lhs == "BIN" & pe$op == "=~"]
+
+# Extract latent factor variance for BIN
+var_bin <- pe$est[pe$lhs == "BIN" & pe$op == "~~" & pe$rhs == "BIN"]
+
+# Compute latent response linear predictors (lambda * eta - tau)
+z1 <- mylambda[1] * myBIN - mytau[1]
+z2 <- mylambda[2] * myBIN - mytau[2]
+z3 <- mylambda[3] * myBIN - mytau[3]
+
+# Note: verify residual SD scaling against lavaan delta parameterization if needed
+# Using unit residual SD as a baseline probit curve
+mypred1 <- pnorm(z1)
+mypred2 <- pnorm(z2)
+mypred3 <- pnorm(z3)
+
+# Plot probit curves and threshold crossing points (eta = tau / lambda)
+plot(
+  myBIN, mypred1,
+  type = "l",
+  ylim = c(0, 1),
+  xlab = "Latent variable BIN",
+  ylab = "P(Y = 1 | BIN)",
+  main = "Probit ICC Curves for Binary Indicators",
+  col = "red",
+  lwd = 2
+)
+abline(v = mytau[1] / mylambda[1], lty = 2, lwd = 1.5, col = "red")
+
+lines(myBIN, mypred2, col = "blue", lwd = 2)
+abline(v = mytau[2] / mylambda[2], lty = 2, lwd = 1.5, col = "blue")
+
+lines(myBIN, mypred3, col = "green", lwd = 2)
+abline(v = mytau[3] / mylambda[3], lty = 2, lwd = 1.5, col = "green")
+
+legend(
+  "topleft",
+  legend = c("bin1", "bin2", "bin3"),
+  col = c("red", "blue", "green"),
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+
+
+# Define latent variable grid for BIN
+myBIN <- 0.1 * (-50:50)
+
+# Extract parameter estimates table once
+pe <- parameterEstimates(obj.mycateCFA)
+
+# Extract binary indicator names, thresholds (tau), and factor loadings (lambda)
+bin_vars <- c("bin1", "bin2", "bin3")
+mytau <- pe$est[pe$lhs %in% bin_vars & pe$op == "|"]
+mylambda <- pe$est[pe$lhs == "BIN" & pe$op == "=~" & pe$rhs %in% bin_vars]
+
+# Extract latent factor variance for BIN
+var_bin <- pe$est[pe$lhs == "BIN" & pe$op == "~~" & pe$rhs == "BIN"]
+
+# Compute residual variance (theta) under delta parameterization: 1 - lambda^2 * var(eta)
+# Fallback to lavInspect theta if non-positive (e.g., theta parameterization)
+theta_delta <- pmax(1 - (mylambda^2) * var_bin, 1e-6)
+theta_lav <- tryCatch(diag(lavInspect(obj.mycateCFA, "theta"))[bin_vars], error = function(e) NULL)
+mytheta <- if (!is.null(theta_lav) && all(!is.na(theta_lav)) && all(theta_lav > 0)) {
+  theta_lav
+} else {
+  theta_delta
+}
+
+# Compute probit predicted probabilities: Phi((lambda * eta - tau) / sqrt(theta))
+z_mat <- outer(myBIN, seq_along(bin_vars), function(eta, j) {
+  (mylambda[j] * eta - mytau[j]) / sqrt(mytheta[j])
+})
+mypred <- pnorm(z_mat)
+
+# Plot Probit ICC curves and threshold crossing points (eta = tau / lambda)
+cols <- c("red", "blue", "green")
+plot(
+  myBIN, mypred[, 1],
+  type = "l",
+  ylim = c(0, 1),
+  xlab = "Latent variable BIN",
+  ylab = "P(Y = 1 | BIN)",
+  main = "Probit ICC Curves (Delta Parameterization)",
+  col = cols[1],
+  lwd = 2
+)
+abline(v = mytau[1] / mylambda[1], lty = 2, lwd = 1.5, col = cols[1])
+
+for (j in 2:length(bin_vars)) {
+  lines(myBIN, mypred[, j], col = cols[j], lwd = 2)
+  abline(v = mytau[j] / mylambda[j], lty = 2, lwd = 1.5, col = cols[j])
+}
+
+legend(
+  "topleft",
+  legend = bin_vars,
+  col = cols,
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+
+
+
+
+# Define latent variable grid for ORDINAL
+myORDINAL <- 0.1 * (-50:50)
+
+# Extract parameter estimates table once
+pe <- parameterEstimates(obj.mycateCFA)
+
+# Extract thresholds (tau) and factor loading (lambda) for ordinal2
+item_name <- "ordinal2"
+mytau <- pe$est[pe$lhs == item_name & pe$op == "|"]
+mylambda <- pe$est[pe$lhs == "ORDINAL" & pe$op == "=~" & pe$rhs == item_name]
+
+# Extract latent factor variance for ORDINAL
+var_ord <- pe$est[pe$lhs == "ORDINAL" & pe$op == "~~" & pe$rhs == "ORDINAL"]
+
+# Compute residual variance (theta) under delta parameterization
+# Fallback to lavInspect theta if unavailable or non-positive
+theta_delta <- pmax(1 - (mylambda^2) * var_ord, 1e-6)
+theta_lav <- tryCatch(diag(lavInspect(obj.mycateCFA, "theta"))[item_name], error = function(e) NULL)
+mytheta <- if (!is.null(theta_lav) && !is.na(theta_lav) && theta_lav > 0) {
+  theta_lav
+} else {
+  theta_delta
+}
+
+# Compute cumulative probabilities P(Y <= k | ORDINAL) = Phi((tau_k - lambda * eta) / sqrt(theta))
+K <- length(mytau)
+cum_probs <- sapply(seq_len(K), function(k) {
+  pnorm((mytau[k] - mylambda * myORDINAL) / sqrt(mytheta))
+})
+
+# Compute category probabilities P(Y = k | ORDINAL) for categories 1, ..., K + 1
+cat_probs <- matrix(0, nrow = length(myORDINAL), ncol = K + 1)
+cat_probs[, 1] <- cum_probs[, 1]
+if (K > 1) {
+  for (k in 2:K) {
+    cat_probs[, k] <- cum_probs[, k] - cum_probs[, k - 1]
+  }
+}
+cat_probs[, K + 1] <- 1 - cum_probs[, K]
+
+# Plot cumulative probability curves and threshold crossing points (eta = tau / lambda)
+cols_cum <- c("red", "blue", "green")
+plot(
+  myORDINAL, cum_probs[, 1],
+  type = "l",
+  ylim = c(0, 1),
+  xlab = "Latent variable ORDINAL",
+  ylab = "Cumulative probability P(Y <= k | ORDINAL)",
+  main = "Cumulative Probit Curves for ordinal2 (Delta Parameterization)",
+  col = cols_cum[1],
+  lwd = 2
+)
+abline(v = mytau[1] / mylambda, lty = 2, lwd = 1.5, col = cols_cum[1])
+
+for (k in 2:K) {
+  lines(myORDINAL, cum_probs[, k], col = cols_cum[k], lwd = 2)
+  abline(v = mytau[k] / mylambda, lty = 2, lwd = 1.5, col = cols_cum[k])
+}
+
+legend(
+  "topleft",
+  legend = paste0("tau", seq_len(K), " (Y <= ", seq_len(K), ")"),
+  col = cols_cum[seq_len(K)],
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+
+# Plot category probability curves P(Y = k | ORDINAL)
+cols_cat <- c("black", "red", "blue", "darkgreen")
+plot(
+  myORDINAL, cat_probs[, 1],
+  type = "l",
+  ylim = c(0, 1),
+  xlab = "Latent variable ORDINAL",
+  ylab = "P(Y = k | ORDINAL)",
+  main = "Category Probability Curves for ordinal2 (Delta Parameterization)",
+  col = cols_cat[1],
+  lwd = 2
+)
+for (k in 2:(K + 1)) {
+  lines(myORDINAL, cat_probs[, k], col = cols_cat[k], lwd = 2)
+}
+abline(v = mytau / mylambda, lty = 3, lwd = 1.2, col = "gray40")
+
+legend(
+  "topright",
+  legend = paste0("Category ", seq_len(K + 1)),
+  col = cols_cat[seq_len(K + 1)],
+  lty = 1,
+  lwd = 2,
+  bty = "n"
+)
+
+
+
+library(lavaan)
+
+# M1: Configural invariance
+obj.mycateCFA1 <- sem(
+  mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV",
+  group = "grp"
+)
+summary(obj.mycateCFA1, fit.measures = TRUE)
+
+# M2: Factor loading invariance
+obj.mycateCFA2 <- sem(
+  mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV",
+  group = "grp",
+  group.equal = c("loadings")
+)
+summary(obj.mycateCFA2, fit.measures = TRUE)
+anova(obj.mycateCFA1, obj.mycateCFA2)
+
+# M3: Factor loading and residual variance invariance
+obj.mycateCFA3 <- sem(
+  mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV",
+  group = "grp",
+  group.equal = c("loadings", "residuals")
+)
+summary(obj.mycateCFA3, fit.measures = TRUE)
+anova(obj.mycateCFA2, obj.mycateCFA3)
+
+# M4: Loading, residual, and latent variance/covariance invariance
+obj.mycateCFA4 <- sem(
+  mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV",
+  group = "grp",
+  group.equal = c("loadings", "residuals", "lv.variances", "lv.covariances")
+)
+summary(obj.mycateCFA4, fit.measures = TRUE)
+anova(obj.mycateCFA3, obj.mycateCFA4)
+
+# M5: Loading, residual, latent variance/covariance, mean, and intercept invariance
+obj.mycateCFA5 <- sem(
+  mycateCFA,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV",
+  group = "grp",
+  group.equal = c(
+    "loadings",
+    "residuals",
+    "lv.variances",
+    "lv.covariances",
+    "means",
+    "intercepts"
+  )
+)
+summary(obj.mycateCFA5, fit.measures = TRUE)
+anova(obj.mycateCFA4, obj.mycateCFA5)
+
+
+
+
+
+library(lavaan)
+
+# Collect fitted models in a list
+models <- list(
+  M1 = obj.mycateCFA1,
+  M2 = obj.mycateCFA2,
+  M3 = obj.mycateCFA3,
+  M4 = obj.mycateCFA4,
+  M5 = obj.mycateCFA5
+)
+
+# Model labels matching Table 7-1
+hypotheses <- c(
+  "M1: Configural",
+  "M2: Configural, Lambda",
+  "M3: Configural, Lambda, Theta",
+  "M4: Configural, Lambda, Theta, Phi",
+  "M5: Configural, Lambda, Theta, Phi, Kappa"
+)
+
+ref_models <- c(NA, "M1", "M2", "M3", "M4")
+
+# Extract scaled WLSMV chi-square and df for each model
+chisq_vec <- numeric(length(models))
+df_vec    <- numeric(length(models))
+
+for (i in seq_along(models)) {
+  fm <- fitMeasures(models[[i]], c("chisq.scaled", "df.scaled"))
+  chisq_vec[i] <- unname(fm["chisq.scaled"])
+  df_vec[i]    <- unname(fm["df.scaled"])
+}
+
+# Extract Satorra-Bentler scaled chi-square difference test results
+diff_chisq <- rep(NA_real_, length(models))
+diff_df    <- rep(NA_real_, length(models))
+diff_p     <- rep(NA_real_, length(models))
+
+for (i in 2:length(models)) {
+  aov_res <- anova(models[[i - 1]], models[[i]])
+  diff_chisq[i] <- aov_res[2, "Chisq diff"]
+  diff_df[i]    <- aov_res[2, "Df diff"]
+  diff_p[i]     <- aov_res[2, "Pr(>Chisq)"]
+}
+
+# Format p-values (use "<.001" for very small values)
+p_fmt <- ifelse(
+  is.na(diff_p), "",
+  ifelse(diff_p < 0.001, "<.001", sprintf("%.3f", diff_p))
+)
+
+# Assemble summary table matching Table 7-1 layout
+invariance_tbl <- data.frame(
+  Hypothesis   = hypotheses,
+  Chisq_WLSMV  = sprintf("%.3f (%d)", chisq_vec, round(df_vec)),
+  Ref_Model    = ifelse(is.na(ref_models), "", ref_models),
+  Delta_Chisq  = ifelse(is.na(diff_chisq), "", sprintf("%.3f", diff_chisq)),
+  Delta_df     = ifelse(is.na(diff_df), "", sprintf("%.3f", diff_df)),
+  p_value      = p_fmt,
+  stringsAsFactors = FALSE
+)
+
+print(invariance_tbl, row.names = FALSE)
+
+
+# 3. 서열 범주형 자료를 활용한 구조방정식 모형
+
+
+# 서열 범주형 자료를 활용한 구조방정식모형
+mycateSEM1 <- '
+  # loadings (LAMBDA-X)
+  CONT =~ cont1 + cont2 + cont3
+  # loadings (LAMBDA-Y)
+  BIN =~ bin1 + bin2 + bin3
+  ORDINAL =~ ordinal1 + ordinal2 + ordinal3
+  # variances of observed vars (THETA-delta)
+  cont1~~cont1; cont2~~cont2; cont3~~cont3
+  # variances of observed vars (THETA-epsilon)
+  # (Co)Variances among exogenous vars (PHI)
+  CONT~~CONT
+  # (Co)Variances among endogenous vars (PSI)
+  BIN~~BIN; ORDINAL~~ORDINAL
+  # Intercepts of observed vars (ALPHA)
+  cont1~0; cont2~1; cont3~1; CONT~1
+  # Effect of exogenous vars on endogenous vars (GAMMA)
+  BIN~CONT; ORDINAL~CONT
+  # Effect of endogenous vars on endogenous vars (BETA)
+  ORDINAL~BIN
+'
+obj.mycateSEM1 <- sem(mycateSEM1, data=catevar, ordered=mycatelist)
+summary(obj.mycateSEM1, fit.measures=T)
+
+
+
+# Structural equation model with categorical indicators: direct, indirect, and total effects
+mycateSEM2 <- '
+  # Loadings (LAMBDA-X)
+  CONT =~ cont1 + cont2 + cont3
+  # Loadings (LAMBDA-Y)
+  BIN =~ bin1 + bin2 + bin3
+  ORDINAL =~ ordinal1 + ordinal2 + ordinal3
+  # Variances of observed vars (THETA-delta)
+  cont1~~cont1; cont2~~cont2; cont3~~cont3
+  # Variances of observed vars (THETA-epsilon)
+  # (Co)Variances among exogenous vars (PHI)
+  CONT~~CONT
+  # (Co)Variances among endogenous vars (PSI)
+  BIN~~BIN; ORDINAL~~ORDINAL
+  # Intercepts of observed vars (ALPHA)
+  cont1~0; cont2~1; cont3~1; CONT~1
+  # Effect of exogenous vars on endogenous vars (GAMMA)
+  BIN~g1*CONT; ORDINAL~g2*CONT
+  # Effect of endogenous vars on endogenous vars (BETA)
+  ORDINAL~b1*BIN
+
+  # Defining new parameters
+  DE := g2
+  IE := g1*b1
+  TE := IE + DE
+'
+
+obj.mycateSEM2 <- sem(mycateSEM2, data = catevar, ordered = mycatelist)
+summary(obj.mycateSEM2, fit.measures = TRUE)
+
+
+
+# Structural equation model with ordinal categorical indicators: multi-group direct, indirect, and total effects
+mycateSEM3 <- '
+  # Loadings (LAMBDA-X)
+  CONT =~ cont1 + cont2 + cont3
+  # Loadings (LAMBDA-Y)
+  BIN =~ bin1 + bin2 + bin3
+  ORDINAL =~ ordinal1 + ordinal2 + ordinal3
+  # Variances of observed vars (THETA-delta)
+  cont1~~cont1; cont2~~cont2; cont3~~cont3
+  # Variances of observed vars (THETA-epsilon)
+  # (Co)Variances among exogenous vars (PHI)
+  CONT~~CONT
+  # (Co)Variances among endogenous vars (PSI)
+  BIN~~BIN; ORDINAL~~ORDINAL
+  # Intercepts of observed vars (ALPHA)
+  cont1~0; cont2~1; cont3~1; CONT~1
+  # Effect of exogenous vars on endogenous vars (GAMMA)
+  BIN~c(g10, g11)*CONT; ORDINAL~c(g20, g21)*CONT
+  # Effect of endogenous vars on endogenous vars (BETA)
+  ORDINAL~c(b10, b11)*BIN
+
+  # Defining new parameters
+  DE0 := g20; DE1 := g21
+  IE0 := g10*b10; IE1 := g11*b11
+  TE0 := IE0 + DE0; TE1 := IE1 + DE1
+  diff.DE := DE0 - DE1
+  diff.IE := IE0 - IE1
+  diff.TE := TE0 - TE1
+'
+
+obj.mycateSEM3 <- sem(
+  mycateSEM3,
+  data = catevar,
+  group = "grp",
+  ordered = mycatelist
+)
+summary(obj.mycateSEM3, fit.measures = TRUE)
+
+
+
+#4. 서열 범주형 자료가 외생변수로 포함된 경로모형
+library(lavaan)
+
+# Create dummy indicators for exogenous categorical variables (reference: 1)
+catevar$dbin1 <- ifelse(catevar$bin1 == 2, 1, 0)
+catevar$dordinal12 <- ifelse(catevar$ordinal1 == 2, 1, 0)
+catevar$dordinal13 <- ifelse(catevar$ordinal1 == 3, 1, 0)
+catevar$dordinal14 <- ifelse(catevar$ordinal1 == 4, 1, 0)
+
+# Saturated path model (mycatePM) aligned closer to lavaan 0.5-20 defaults
+mycatePM <- "
+  # Structural regression
+  cont1 ~ dbin1 + dordinal12 + dordinal13 + dordinal14
+
+  # Covariances among dummy predictors
+  dbin1 ~~ dordinal12 + dordinal13 + dordinal14
+  dordinal12 ~~ dordinal13 + dordinal14
+  dordinal13 ~~ dordinal14
+
+  # Intercepts
+  cont1 ~ 1
+  dbin1 ~ 1
+  dordinal12 ~ 1
+  dordinal13 ~ 1
+  dordinal14 ~ 1
+
+  # Variances
+  cont1 ~~ cont1
+  dbin1 ~~ dbin1
+  dordinal12 ~~ dordinal12
+  dordinal13 ~~ dordinal13
+  dordinal14 ~~ dordinal14
+"
+
+obj.mycatePM <- sem(
+  mycatePM,
+  data = catevar,
+  estimator = "ML",
+  fixed.x = FALSE,
+  information = "expected",
+  se = "standard",
+  control = list(iter.max = 200)
+)
+summary(obj.mycatePM)
+
+# Linearity test model (mycatePM2) from textbook p. 305
+mycatePM2 <- "
+  # Effect of ordered categorical vars as continuous var (GAMMA)
+  cont1 ~ g1*dbin1 + g2*dordinal12 + g3*dordinal13 + g4*dordinal14
+
+  # Intercepts of endogenous variables (ALPHA)
+  cont1 ~ 1
+
+  # Means/covariances among predictors (PHI)
+  dbin1 ~~ dordinal12 + dordinal13 + dordinal14
+  dordinal12 ~~ dordinal13 + dordinal14
+  dordinal13 ~~ dordinal14
+  dbin1 ~ 1; dordinal12 ~ 1; dordinal13 ~ 1; dordinal14 ~ 1
+
+  # Defining new parameters (contrast weights -3, -1, +1, +3)
+  LINEAR := -3*g1 - 1*g2 + 1*g3 + 3*g4
+"
+
+obj.mycatePM2 <- sem(
+  mycatePM2,
+  data = catevar,
+  estimator = "ML",
+  fixed.x = FALSE,
+  information = "expected",
+  se = "standard"
+)
+summary(obj.mycatePM2)
+
+
+
+#5. 서열 범주형 자료가 내생변수로 포함된 경로모형
+
+
+library(lavaan)
+
+# Path model where ordinal categorical variables act as mediator and outcome
+mycatePM3 <- "
+  # Effect of continuous variable on binary var (GAMMA)
+  bin1 ~ cont1
+  # Effect of continuous variable on ordered categorical var (GAMMA)
+  ordinal1 ~ cont1
+  # Effect of binary variable on ordered categorical var (BETA)
+  ordinal1 ~ bin1
+"
+
+obj.mycatePM3 <- sem(
+  mycatePM3,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV"
+)
+
+summary(obj.mycatePM3, fit.measures = TRUE)
+
+
+
+library(lavaan)
+
+mycatePM4 <- "
+  # Effect of continuous variable on binary var (GAMMA)
+  bin1 ~ g1*cont1
+
+  # Effect of continuous variable on ordered categorical var (GAMMA)
+  ordinal1 ~ g2*cont1
+
+  # Effect of binary variable on ordered categorical var (BETA)
+  ordinal1 ~ b1*bin1
+
+  # Direct, indirect, and total effects
+  DE := g2
+  IE := g1*b1
+  TE := DE + IE
+"
+
+obj.mycatePM4 <- sem(
+  mycatePM4,
+  data = catevar,
+  ordered = mycatelist,
+  estimator = "WLSMV"
+)
+
+summary(obj.mycatePM4)
+
+parameterEstimates(obj.mycatePM4, standardized = TRUE)
+
+
+
+#Part8 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
