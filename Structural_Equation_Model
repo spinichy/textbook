@@ -3189,3 +3189,278 @@ parameterEstimates(obj.mycatePM4, standardized = TRUE)
 
 
 #Part8 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+# Generate population from normal distribution (mean = 5, sd = 1)
+set.seed(0)
+mypopulation <- rnorm(10^6, 5, 1)
+mean(mypopulation)
+
+# First sample (n = 20, without replacement)
+set.seed(44)
+mysample1 <- sample(mypopulation, size = 20, replace = FALSE)
+t.test(mysample1, mu = 5)
+
+# Manual 95% confidence interval for mysample1
+mean(mysample1) + (qt(0.975, 19) * sd(mysample1)) / sqrt(20)
+mean(mysample1) - (qt(0.975, 19) * sd(mysample1)) / sqrt(20)
+
+# Second sample (n = 20, without replacement)
+set.seed(42)
+mysample2 <- sample(mypopulation, size = 20, replace = FALSE)
+t.test(mysample2, mu = 5)
+
+# Manual 95% confidence interval for mysample2
+mean(mysample2) + (qt(0.975, 19) * sd(mysample2)) / sqrt(20)
+mean(mysample2) - (qt(0.975, 19) * sd(mysample2)) / sqrt(20)
+
+
+
+
+
+# 2. Bootstrap resampling (5,000 iterations, 95% CI)
+n_boot <- 5000
+
+boot.mysample1.5000 <- matrix(NA, nrow = n_boot, ncol = 2)
+for (i in 1:n_boot) {
+  mean.mysample1 <- mean(sample(mysample1, size = 20, replace = TRUE))
+  boot.mysample1.5000[i, ] <- c(i, mean.mysample1)
+}
+boot.95CI1 <- quantile(boot.mysample1.5000[, 2], c(0.025, 0.975))
+
+boot.mysample2.5000 <- matrix(NA, nrow = n_boot, ncol = 2)
+for (i in 1:n_boot) {
+  mean.mysample2 <- mean(sample(mysample2, size = 20, replace = TRUE))
+  boot.mysample2.5000[i, ] <- c(i, mean.mysample2)
+}
+boot.95CI2 <- quantile(boot.mysample2.5000[, 2], c(0.025, 0.975))
+
+# 3. 1x2 histograms with numeric labels at the vertical line positions
+par(mfrow = c(1, 2))
+
+# Plot for mysample1
+hist(
+  boot.mysample1.5000[, 2],
+  xlab = "재표집된 표본평균",
+  ylab = "빈도",
+  main = "mysample1의 경우",
+  xlim = c(3, 6),
+  ylim = c(0, 1250)
+)
+abline(v = boot.95CI1[1], lwd = 2, lty = 2)
+abline(v = boot.95CI1[2], lwd = 2, lty = 2)
+axis(
+  side = 1,
+  at = boot.95CI1,
+  labels = round(boot.95CI1, 3),
+  tick = TRUE,
+  line = 1.1,
+  cex.axis = 0.85,
+  col = NA,
+  col.ticks = "red",
+  col.axis = "red"
+)
+
+# Plot for mysample2
+hist(
+  boot.mysample2.5000[, 2],
+  xlab = "재표집된 표본평균",
+  ylab = "빈도",
+  main = "mysample2의 경우",
+  xlim = c(3, 6),
+  ylim = c(0, 1250)
+)
+abline(v = boot.95CI2[1], lwd = 2, lty = 2)
+abline(v = boot.95CI2[2], lwd = 2, lty = 2)
+axis(
+  side = 1,
+  at = boot.95CI2,
+  labels = round(boot.95CI2, 3),
+  tick = TRUE,
+  line = 1.1,
+  cex.axis = 0.85,
+  col = NA,
+  col.ticks = "red",
+  col.axis = "red"
+)
+
+# Reset plotting layout to default
+par(mfrow = c(1, 1))
+
+
+
+
+
+# Load lavaan package
+library(lavaan)
+
+# Set working directory and read dataset (adjust path as needed)
+# setwd("c:/data/")
+f4structure <- read.csv(file = "F4structure.csv", header = TRUE)
+
+# Specify structural equation model with mediation and indirect effects
+mysem2a <- '
+  # Factor loadings (LAMBDA-X)
+  X =~ X1 + X2 + X3 + X4 + X5
+
+  # Factor loadings (LAMBDA-Y)
+  M1 =~ X6 + X7 + X8 + X9 + X10
+  M2 =~ X11 + X12 + X13 + X14 + X15
+  Y =~ X16 + X17 + X18 + X19 + X20
+
+  # Covariance between observed vars (THETA-delta)
+  X1 ~~ X1; X2 ~~ X2; X3 ~~ X3; X4 ~~ X4; X5 ~~ X5
+
+  # Covariance between observed vars (THETA-epsilon)
+  X6 ~~ X6; X7 ~~ X7; X8 ~~ X8; X9 ~~ X9; X10 ~~ X10
+  X11 ~~ X11; X12 ~~ X12; X13 ~~ X13; X14 ~~ X14; X15 ~~ X15
+  X16 ~~ X16; X17 ~~ X17; X18 ~~ X18; X19 ~~ X19; X20 ~~ X20
+
+  # Exogenous vars influence on Endogenous vars (GAMMA)
+  M1 ~ g1*X; M2 ~ g2*X; Y ~ g3*X
+
+  # Endogenous vars influence on Endogenous vars (BETA)
+  Y ~ b1*M1 + b2*M2
+
+  # Covariances between exogenous vars (PHI)
+  X ~~ X
+
+  # Covariances between endogenous vars (PSI)
+  M1 ~~ M1; M2 ~~ M2; Y ~~ Y; M1 ~~ M2
+
+  # Intercepts of observed vars (KAPPA)
+  X1 ~ 1; X2 ~ 1; X3 ~ 1; X4 ~ 1; X5 ~ 1
+  X6 ~ 1; X7 ~ 1; X8 ~ 1; X9 ~ 1; X10 ~ 1
+  X11 ~ 1; X12 ~ 1; X13 ~ 1; X14 ~ 1; X15 ~ 1
+  X16 ~ 1; X17 ~ 1; X18 ~ 1; X19 ~ 1; X20 ~ 1
+
+  # Making new parameters
+  DE := g3
+  IE1 := g1*b1
+  IE2 := g2*b2
+  IE := IE1 + IE2
+  TE := DE + IE
+  diff.IE := IE1 - IE2
+'
+
+# Estimate SEM model
+obj.mysem2a <- sem(mysem2a, data = f4structure, se = "none")
+
+# Extract fit measures
+my.modelfit <- fitMeasures(obj.mysem2a)
+my.modelfit
+
+
+
+# 1. Bootstrap test for model fit (Bollen-Stine chi-square, 1000 resamples)
+obj.boot <- bootstrapLavaan(
+  obj.mysem2a,
+  R = 1000,
+  type = "bollen.stine",
+  FUN = fitMeasures
+)
+
+# Compute bootstrap-based p-value for chi-square
+boot_chisq_p <- length(which(obj.boot[, "chisq"] > my.modelfit["chisq"])) / length(obj.boot[, "chisq"])
+boot_chisq_p
+
+# 2. Bootstrap estimation for parameter estimates (direct, indirect, total effects)
+obj.mysem2a <- sem(mysem2a, data = f4structure, se = "bootstrap")
+my.para.est <- parameterEstimates(obj.mysem2a)
+my.para.est
+
+
+
+
+
+
+# Estimate SEM model using bootstrap standard errors
+obj.mysem2a <- sem(mysem2a, data = f4structure)
+
+# Extract parameter estimates (including indirect, direct, and total effects)
+my.para.est <- parameterEstimates(obj.mysem2a)
+my.para.est
+
+
+
+
+
+# Define custom function to extract parameter estimates
+myfunction <- function(myobject1) {
+  return(parameterEstimates(myobject1)$est)
+}
+
+# Bootstrap resampling for parameter estimates (1,000 iterations)
+obj.boot <- bootstrapLavaan(
+  obj.mysem2a,
+  R = 1000,
+  type = "bollen.stine",
+  FUN = "myfunction"
+)
+
+# Convert bootstrap results to data frame and assign column names
+obj.boot <- data.frame(obj.boot)
+colnames(obj.boot) <- my.para.est$lhs
+
+# Compute 95% bootstrap confidence intervals for effects
+DE95CI <- quantile(obj.boot$DE, c(0.025, 0.975))
+IE195CI <- quantile(obj.boot$IE1, c(0.025, 0.975))
+IE295CI <- quantile(obj.boot$IE2, c(0.025, 0.975))
+IE95CI <- quantile(obj.boot$IE, c(0.025, 0.975))
+TE95CI <- quantile(obj.boot$TE, c(0.025, 0.975))
+
+DE95CI; IE195CI; IE295CI; IE95CI; TE95CI
+
+
+
+
+
+# Set layout to 1 row, 2 columns
+par(mfrow = c(1, 2))
+
+# 1. Histogram of bootstrap distribution for total effect (TE)
+hist(
+  obj.boot$TE,
+  breaks = 25,
+  xlim = c(0, 0.7),
+  col = "lightblue",
+  main = "총효과 모수의 부트스트래핑 결과 분포\n[수직점선은 95%신뢰구간을 의미함; # of resampling = 1,000]",
+  xlab = "총효과 모수값",
+  ylab = "빈도",
+  ylim = c(0, 100)
+)
+abline(v = TE95CI[1], lty = 2, col = "red")
+abline(v = TE95CI[2], lty = 2, col = "red")
+
+# 2. 95% bootstrap confidence intervals plot
+plot(
+  1:5, rep(0.6, 5),
+  type = "n", axes = FALSE, ylim = c(-0.3, 0.6), xlim = c(0, 6),
+  main = "부트스트래핑 기반 95% CI",
+  xlab = "효과의 종류", ylab = "비표준화 모수값"
+)
+box()
+axis(2, at = 0.1 * (-3:6), las = 1)
+axis(
+  1,
+  at = 1:5,
+  tick = FALSE,
+  line = 0.4,
+  labels = c(
+    "직접효과",
+    "M1경유\n간접효과",
+    "M2경유\n간접효과",
+    "간접효과",
+    "총효과"
+  )
+)
+abline(h = 0.00, col = "blue", lty = 2)
+segments(1, DE95CI[1], 1, DE95CI[2], col = "red", lwd = 2)
+segments(2, IE195CI[1], 2, IE195CI[2], col = "red", lwd = 2)
+segments(3, IE295CI[1], 3, IE295CI[2], col = "red", lwd = 2)
+segments(4, IE95CI[1], 4, IE95CI[2], col = "red", lwd = 2)
+segments(5, TE95CI[1], 5, TE95CI[2], col = "red", lwd = 2)
+
+# Reset layout back to default
+par(mfrow = c(1, 1))
