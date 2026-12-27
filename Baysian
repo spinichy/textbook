@@ -11205,3 +11205,809 @@ for (goalIdx in 1:NCOL(goalTally)) {
     "; High Bound=", hdiBounds[2]
   ))
 }
+
+
+
+# -----------------------------------------------------------------------------
+# 1. Simulate sequential coin-flip testing for Figure 13.4 and Figure 13.5
+# -----------------------------------------------------------------------------
+simulate_sequential_panel <- function(theta_true,
+                                      n_flips = 700,
+                                      seed = 42,
+                                      null_theta = 0.50,
+                                      rope = c(0.45, 0.55),
+                                      bf_thresh = 3,
+                                      prior_a = 1,
+                                      prior_b = 1) {
+  set.seed(seed)
+  flips <- rbinom(n_flips, size = 1, prob = theta_true)
+  n_vec <- seq_len(n_flips)
+  z_vec <- cumsum(flips)
+  prop_vec <- z_vec / n_vec
+  
+  # Exact two-tailed binomial p-value conditional on N
+  p_vec <- vapply(n_vec, function(n) {
+    z <- z_vec[n]
+    probs <- dbinom(0:n, size = n, prob = null_theta)
+    p_obs <- dbinom(z, size = n, prob = null_theta)
+    min(1, sum(probs[probs <= p_obs + 1e-12]))
+  }, numeric(1))
+  
+  # Bayes factor (Beta-Binomial marginal likelihood vs point null)
+  log_marg_alt <- lbeta(z_vec + prior_a, (n_vec - z_vec) + prior_b) - lbeta(prior_a, prior_b)
+  log_marg_null <- z_vec * log(null_theta) + (n_vec - z_vec) * log(1 - null_theta)
+  log_bf_vec <- log_marg_alt - log_marg_null
+  
+  # Posterior Beta quantiles for 95% HDI approximation and HDI width
+  post_a <- z_vec + prior_a
+  post_b <- (n_vec - z_vec) + prior_b
+  hdi_low <- qbeta(0.025, shape1 = post_a, shape2 = post_b)
+  hdi_high <- qbeta(0.975, shape1 = post_a, shape2 = post_b)
+  hdi_width <- hdi_high - hdi_low
+  
+  # Decision indicators
+  p_reject <- p_vec < 0.05
+  log_thresh <- log(bf_thresh)
+  bf_decision <- ifelse(log_bf_vec > log_thresh, "reject",
+                        ifelse(log_bf_vec < -log_thresh, "accept", "undecided"))
+  rope_decision <- ifelse(hdi_low >= rope[1] & hdi_high <= rope[2], "accept",
+                          ifelse(hdi_high <= rope[1] | hdi_low >= rope[2], "reject", "undecided"))
+  
+  data.frame(
+    N = n_vec,
+    z = z_vec,
+    prop = prop_vec,
+    p_value = p_vec,
+    log_bf = log_bf_vec,
+    hdi_low = hdi_low,
+    hdi_high = hdi_high,
+    hdi_width = hdi_width,
+    p_reject = p_reject,
+    bf_decision = bf_decision,
+    rope_decision = rope_decision
+  )
+}
+
+# -----------------------------------------------------------------------------
+# 2. Search seeds matching Kruschke's early-error narrative
+# -----------------------------------------------------------------------------
+find_matching_seed <- function(scenario = c("null_true_early_reject", "alt_true_early_accept"),
+                               n_flips = 700,
+                               max_seed = 2000,
+                               null_theta = 0.50,
+                               rope = c(0.45, 0.55),
+                               bf_thresh = 3) {
+  scenario <- match.arg(scenario)
+  log_thresh <- log(bf_thresh)
+  
+  for (s in seq_len(max_seed)) {
+    if (scenario == "null_true_early_reject") {
+      df <- simulate_sequential_panel(
+        theta_true = 0.50, n_flips = n_flips, seed = s,
+        null_theta = null_theta, rope = rope, bf_thresh = bf_thresh
+      )
+      early <- df$N >= 25 & df$N <= 160
+      late <- df$N >= 500
+      # Early false rejection by p-value and BF, late convergence into ROPE
+      cond_p <- any(df$p_reject[early])
+      cond_bf_early <- any(df$log_bf[early] > log_thresh)
+      cond_bf_late <- mean(df$log_bf[late] < -log_thresh) > 0.8
+      cond_rope_late <- mean(df$rope_decision[late] == "accept") > 0.5
+      if (cond_p && cond_bf_early && cond_bf_late && cond_rope_late) {
+        return(s)
+      }
+    } else {
+      df <- simulate_sequential_panel(
+        theta_true = 0.65, n_flips = n_flips, seed = s,
+        null_theta = null_theta, rope = rope, bf_thresh = bf_thresh
+      )
+      early <- df$N >= 25 & df$N <= 160
+      late <- df$N >= 400
+      # Early false acceptance by BF, late rejection by p-value, BF, and ROPE
+      cond_bf_early <- any(df$log_bf[early] < -log_thresh)
+      cond_p_late <- mean(df$p_reject[late]) > 0.9
+      cond_bf_late <- mean(df$log_bf[late] > log_thresh) > 0.8
+      cond_rope_late <- mean(df$rope_decision[late] == "reject") > 0.7
+      if (cond_bf_early && cond_p_late && cond_bf_late && cond_rope_late) {
+        return(s)
+      }
+    }
+  }
+  stop("No matching seed found within max_seed.")
+}
+
+# -----------------------------------------------------------------------------
+# 3. Plot a single 5-panel sequential figure in a dedicated window
+# -----------------------------------------------------------------------------
+plot_sequential_window <- function(df,
+                                   theta_true,
+                                   panel_title,
+                                   window_title,
+                                   null_theta = 0.50,
+                                   rope = c(0.45, 0.55),
+                                   bf_thresh = 3,
+                                   rope_stop_ratio = 0.80,
+                                   width = 7,
+                                   height = 10) {
+  rope_width <- rope[2] - rope[1]
+  crit_width <- rope_stop_ratio * rope_width
+  log_thresh <- log(bf_thresh)
+  
+  # Open a separate graphics window on Windows
+  if (.Platform$OS.type == "windows") {
+    windows(width = width, height = height, title = window_title)
+  } else {
+    dev.new(width = width, height = height)
+  }
+  
+  old_par <- par(mfrow = c(5, 1), mar = c(2.2, 4.5, 1.0, 1.2), oma = c(2.2, 0, 2.5, 0))
+  on.exit(par(old_par), add = TRUE)
+  
+  # 1. Proportion of heads (z / N)
+  plot(df$N, df$prop, type = "l", lwd = 1.6, ylim = c(0, 1),
+       xlab = "", ylab = "z / N", main = "")
+  abline(h = theta_true, lty = 2, col = "gray35")
+  
+  # 2. Two-tailed p-value
+  plot(df$N, df$p_value, type = "l", lwd = 1.2, col = "gray30", ylim = c(0, 1),
+       xlab = "", ylab = "p value", main = "")
+  points(df$N[df$p_reject], df$p_value[df$p_reject], pch = 16, cex = 0.65, col = "#3B82F6")
+  abline(h = 0.05, lty = 2, col = "gray35")
+  
+  # 3. log(BF)
+  bf_ylim <- range(c(df$log_bf, -log_thresh * 1.4, log_thresh * 1.4), na.rm = TRUE)
+  plot(df$N, df$log_bf, type = "l", lwd = 1.2, col = "gray30", ylim = bf_ylim,
+       xlab = "", ylab = "log(BF)", main = "")
+  bf_cols <- ifelse(df$bf_decision == "undecided", "gray30", "#3B82F6")
+  segments(df$N[-nrow(df)], df$log_bf[-nrow(df)],
+           df$N[-1], df$log_bf[-1], col = bf_cols[-1], lwd = 1.6)
+  abline(h = c(-log_thresh, log_thresh), lty = 2, col = "gray35")
+  text(x = max(df$N) * 0.02, y = bf_ylim[2] * 0.88, labels = "reject null", adj = 0, cex = 0.75, col = "gray25")
+  text(x = max(df$N) * 0.02, y = bf_ylim[1] * 0.88, labels = "accept null", adj = 0, cex = 0.75, col = "gray25")
+  
+  # 4. 95% HDI and ROPE (keep early N <= 30 gray to reflect low-precision caution)
+  plot(df$N, df$hdi_high, type = "n", ylim = c(0, 1),
+       xlab = "", ylab = "95% HDI", main = "")
+  rope_dec_masked <- ifelse(df$N <= 30, "undecided", df$rope_decision)
+  hdi_cols <- ifelse(rope_dec_masked == "undecided", "gray65", "#3B82F6")
+  segments(df$N, df$hdi_low, df$N, df$hdi_high, col = hdi_cols, lwd = 1.1)
+  abline(h = rope, lty = 2, col = "gray25")
+  abline(h = null_theta, lty = 3, col = "gray50")
+  
+  # 5. HDI width and stopping threshold
+  stop_idx <- which(df$hdi_width <= crit_width)[1]
+  plot(df$N, df$hdi_width, type = "l", lwd = 1.5, col = "black", ylim = c(0, 1),
+       xlab = "N", ylab = "HDI width", main = "")
+  if (!is.na(stop_idx)) {
+    lines(df$N[stop_idx:nrow(df)], df$hdi_width[stop_idx:nrow(df)], col = "gray65", lwd = 2.0)
+    abline(v = df$N[stop_idx], lty = 3, col = "gray45")
+  }
+  abline(h = crit_width, lty = 2, col = "gray35")
+  
+  mtext(panel_title, outer = TRUE, cex = 1.2, font = 2)
+  mtext("N", side = 1, outer = TRUE, line = 0.8, cex = 0.95)
+}
+
+# -----------------------------------------------------------------------------
+# 4. Tally goal achievement across repeated simulations (DBDA2E Section 13.2.4/5)
+# -----------------------------------------------------------------------------
+tally_sequential_goals <- function(theta_true,
+                                   n_sim = 200,
+                                   max_n = 700,
+                                   null_theta = 0.50,
+                                   rope = c(0.45, 0.55),
+                                   crit_width = 0.08,
+                                   prior_a = 1,
+                                   prior_b = 1) {
+  results <- vapply(seq_len(n_sim), function(i) {
+    flips <- rbinom(max_n, size = 1, prob = theta_true)
+    z <- cumsum(flips)
+    n <- seq_len(max_n)
+    low <- qbeta(0.025, z + prior_a, n - z + prior_b)
+    high <- qbeta(0.975, z + prior_a, n - z + prior_b)
+    width <- high - low
+    
+    stop_n <- which(width <= crit_width)[1]
+    if (is.na(stop_n)) {
+      return(c(reached = 0, accept = 0, reject = 0, undecided = 1))
+    }
+    if (low[stop_n] >= rope[1] && high[stop_n] <= rope[2]) {
+      return(c(reached = 1, accept = 1, reject = 0, undecided = 0))
+    }
+    if (high[stop_n] <= rope[1] || low[stop_n] >= rope[2]) {
+      return(c(reached = 1, accept = 0, reject = 1, undecided = 0))
+    }
+    c(reached = 1, accept = 0, reject = 0, undecided = 1)
+  }, numeric(4))
+  
+  rowMeans(results)
+}
+
+# -----------------------------------------------------------------------------
+# 5. Run matched seeds and open separate Windows for each panel
+# -----------------------------------------------------------------------------
+seed_null <- find_matching_seed("null_true_early_reject")
+seed_alt <- find_matching_seed("alt_true_early_accept")
+
+df_null <- simulate_sequential_panel(theta_true = 0.50, seed = seed_null)
+plot_sequential_window(
+  df = df_null,
+  theta_true = 0.50,
+  panel_title = sprintf("theta = 0.50 (Null True, seed = %d)", seed_null),
+  window_title = "Figure 13.4 - theta = 0.50"
+)
+
+df_alt <- simulate_sequential_panel(theta_true = 0.65, seed = seed_alt)
+plot_sequential_window(
+  df = df_alt,
+  theta_true = 0.65,
+  panel_title = sprintf("theta = 0.65 (Null False, seed = %d)", seed_alt),
+  window_title = "Figure 13.5 - theta = 0.65"
+)
+
+print(round(tally_sequential_goals(theta_true = 0.50, n_sim = 200), 3))
+print(round(tally_sequential_goals(theta_true = 0.65, n_sim = 200), 3))
+
+
+
+
+library(parallel)
+
+# -----------------------------------------------------------------------------
+# 1. Cached helper functions for p-value, log(BF), and Beta HDI
+# -----------------------------------------------------------------------------
+make_p_cache <- function(null_theta = 0.50) {
+  cache <- new.env(hash = TRUE, parent = emptyenv())
+  symmetric <- isTRUE(all.equal(null_theta, 0.50))
+  
+  function(z, n) {
+    z_key <- if (symmetric) min(z, n - z) else z
+    key <- paste0(n, "_", z_key)
+    if (exists(key, envir = cache, inherits = FALSE)) {
+      return(get(key, envir = cache, inherits = FALSE))
+    }
+    probs <- dbinom(0:n, size = n, prob = null_theta)
+    p_obs <- probs[z + 1L]
+    p_val <- min(1, sum(probs[probs <= p_obs + 1e-12]))
+    assign(key, p_val, envir = cache)
+    p_val
+  }
+}
+
+beta_hdi_fast <- function(a, b, mass = 0.95, grid_n = 250L) {
+  # Use a coarser quantile grid for speed while keeping HDI search behavior
+  probs <- seq(0, 1 - mass, length.out = grid_n)
+  lows <- qbeta(probs, shape1 = a, shape2 = b)
+  highs <- qbeta(probs + mass, shape1 = a, shape2 = b)
+  idx <- which.min(highs - lows)
+  c(low = lows[idx], high = highs[idx])
+}
+
+# -----------------------------------------------------------------------------
+# 2. Simulate one sequential coin-flip path under four stopping rules
+# -----------------------------------------------------------------------------
+simulate_one_sequence_fast <- function(theta_true = 0.50,
+                                       max_n = 1500,
+                                       null_theta = 0.50,
+                                       rope = c(0.45, 0.55),
+                                       bf_thresh = 3,
+                                       crit_width = 0.08,
+                                       prior_a = 1,
+                                       prior_b = 1,
+                                       p_fun = NULL,
+                                       hdi_grid_n = 250L) {
+  if (is.null(p_fun)) {
+    p_fun <- make_p_cache(null_theta = null_theta)
+  }
+  
+  flips <- rbinom(max_n, size = 1, prob = theta_true)
+  z_vec <- cumsum(flips)
+  n_vec <- seq_len(max_n)
+  prop_vec <- z_vec / n_vec
+  
+  log_thresh <- log(bf_thresh)
+  log_prior_beta <- lbeta(prior_a, prior_b)
+  log_null_t <- log(null_theta)
+  log_null_c <- log(1 - null_theta)
+  
+  stop_p_n <- max_n; stop_p_dec <- "undecided"; stop_p_prop <- prop_vec[max_n]
+  stop_bf_n <- max_n; stop_bf_dec <- "undecided"; stop_bf_prop <- prop_vec[max_n]
+  stop_rope_n <- max_n; stop_rope_dec <- "undecided"; stop_rope_prop <- prop_vec[max_n]
+  stop_prec_n <- max_n; stop_prec_dec <- "undecided"; stop_prec_prop <- prop_vec[max_n]
+  
+  found_p <- FALSE
+  found_bf <- FALSE
+  found_rope <- FALSE
+  found_prec <- FALSE
+  
+  for (n in n_vec) {
+    z <- z_vec[n]
+    prop <- prop_vec[n]
+    
+    # Rule 1: Exact binomial p-value with memoization
+    if (!found_p) {
+      if (p_fun(z, n) < 0.05) {
+        stop_p_n <- n
+        stop_p_dec <- "reject"
+        stop_p_prop <- prop
+        found_p <- TRUE
+      }
+    }
+    
+    # Rule 2: Bayes factor stopping rule
+    if (!found_bf) {
+      log_marg_alt <- lbeta(z + prior_a, (n - z) + prior_b) - log_prior_beta
+      log_marg_null <- z * log_null_t + (n - z) * log_null_c
+      log_bf <- log_marg_alt - log_marg_null
+      if (log_bf > log_thresh) {
+        stop_bf_n <- n
+        stop_bf_dec <- "reject"
+        stop_bf_prop <- prop
+        found_bf <- TRUE
+      } else if (log_bf < -log_thresh) {
+        stop_bf_n <- n
+        stop_bf_dec <- "accept"
+        stop_bf_prop <- prop
+        found_bf <- TRUE
+      }
+    }
+    
+    # Rule 3 & 4: HDI vs ROPE and precision stopping rule
+    if (!found_rope || !found_prec) {
+      a_post <- z + prior_a
+      b_post <- (n - z) + prior_b
+      
+      # Fast lower-bound width check to skip HDI grid search when far from threshold
+      if (!found_prec) {
+        approx_width <- qbeta(0.975, a_post, b_post) - qbeta(0.025, a_post, b_post)
+        need_hdi <- !found_rope || (approx_width <= crit_width * 1.15)
+      } else {
+        need_hdi <- !found_rope
+      }
+      
+      if (need_hdi) {
+        hdi <- beta_hdi_fast(a_post, b_post, mass = 0.95, grid_n = hdi_grid_n)
+        hdi_low <- hdi["low"]
+        hdi_high <- hdi["high"]
+        hdi_width <- hdi_high - hdi_low
+        
+        if (!found_rope) {
+          if (hdi_low >= rope[1] && hdi_high <= rope[2]) {
+            stop_rope_n <- n
+            stop_rope_dec <- "accept"
+            stop_rope_prop <- prop
+            found_rope <- TRUE
+          } else if (hdi_high <= rope[1] || hdi_low >= rope[2]) {
+            stop_rope_n <- n
+            stop_rope_dec <- "reject"
+            stop_rope_prop <- prop
+            found_rope <- TRUE
+          }
+        }
+        
+        if (!found_prec && hdi_width <= crit_width) {
+          stop_prec_n <- n
+          stop_prec_prop <- prop
+          if (hdi_low >= rope[1] && hdi_high <= rope[2]) {
+            stop_prec_dec <- "accept"
+          } else if (hdi_high <= rope[1] || hdi_low >= rope[2]) {
+            stop_prec_dec <- "reject"
+          } else {
+            stop_prec_dec <- "undecided"
+          }
+          found_prec <- TRUE
+        }
+      }
+    }
+    
+    if (found_p && found_bf && found_rope && found_prec) break
+  }
+  
+  data.frame(
+    rule = c("p_value", "bf", "hdi_rope", "precision"),
+    stop_n = c(stop_p_n, stop_bf_n, stop_rope_n, stop_prec_n),
+    decision = c(stop_p_dec, stop_bf_dec, stop_rope_dec, stop_prec_dec),
+    stop_prop = c(stop_p_prop, stop_bf_prop, stop_rope_prop, stop_prec_prop),
+    stringsAsFactors = FALSE
+  )
+}
+
+# -----------------------------------------------------------------------------
+# 3. Run repeated simulations (sequential or parallel)
+# -----------------------------------------------------------------------------
+simulate_figure_13_6_fast <- function(n_sim = 1000,
+                                      theta_true = 0.50,
+                                      max_n = 1500,
+                                      null_theta = 0.50,
+                                      rope = c(0.45, 0.55),
+                                      bf_thresh = 3,
+                                      crit_width = 0.08,
+                                      seed = 136,
+                                      use_parallel = TRUE,
+                                      n_cores = max(1L, detectCores() - 1L),
+                                      hdi_grid_n = 250L) {
+  run_chunk <- function(ids, chunk_seed) {
+    set.seed(chunk_seed)
+    p_fun <- make_p_cache(null_theta = null_theta)
+    out <- vector("list", length(ids))
+    for (k in seq_along(ids)) {
+      res <- simulate_one_sequence_fast(
+        theta_true = theta_true,
+        max_n = max_n,
+        null_theta = null_theta,
+        rope = rope,
+        bf_thresh = bf_thresh,
+        crit_width = crit_width,
+        p_fun = p_fun,
+        hdi_grid_n = hdi_grid_n
+      )
+      res$sim_id <- ids[k]
+      out[[k]] <- res
+    }
+    do.call(rbind, out)
+  }
+  
+  if (use_parallel && n_cores > 1L && n_sim >= n_cores) {
+    chunks <- split(seq_len(n_sim), cut(seq_len(n_sim), breaks = n_cores, labels = FALSE))
+    cl <- makeCluster(n_cores)
+    on.exit(stopCluster(cl), add = TRUE)
+    clusterSetRNGStream(cl, iseed = seed)
+    
+    clusterExport(
+      cl,
+      varlist = c(
+        "make_p_cache", "beta_hdi_fast", "simulate_one_sequence_fast",
+        "theta_true", "max_n", "null_theta", "rope", "bf_thresh",
+        "crit_width", "hdi_grid_n"
+      ),
+      envir = environment()
+    )
+    
+    res_list <- parLapply(cl, seq_along(chunks), function(idx) {
+      run_chunk(chunks[[idx]], chunk_seed = seed + idx)
+    })
+    do.call(rbind, res_list)
+  } else {
+    run_chunk(seq_len(n_sim), chunk_seed = seed)
+  }
+}
+
+# -----------------------------------------------------------------------------
+# 4. Benchmark and run
+# -----------------------------------------------------------------------------
+t_elapsed <- system.time({
+  sim_13_6 <- simulate_figure_13_6_fast(
+    n_sim = 1000,
+    theta_true = 0.50,
+    max_n = 1500,
+    use_parallel = TRUE,
+    hdi_grid_n = 250L
+  )
+})
+print(t_elapsed)
+plot_figure_13_6(sim_13_6, theta_true = 0.50, max_n = 1500)
+
+
+
+
+library(parallel)
+
+# -----------------------------------------------------------------------------
+# 1. Cached helper functions for p-value, log(BF), and Beta HDI
+# -----------------------------------------------------------------------------
+make_p_cache <- function(null_theta = 0.50) {
+  cache <- new.env(hash = TRUE, parent = emptyenv())
+  symmetric <- isTRUE(all.equal(null_theta, 0.50))
+  
+  function(z, n) {
+    z_key <- if (symmetric) min(z, n - z) else z
+    key <- paste0(n, "_", z_key)
+    if (exists(key, envir = cache, inherits = FALSE)) {
+      return(get(key, envir = cache, inherits = FALSE))
+    }
+    probs <- dbinom(0:n, size = n, prob = null_theta)
+    p_obs <- probs[z + 1L]
+    p_val <- min(1, sum(probs[probs <= p_obs + 1e-12]))
+    assign(key, p_val, envir = cache)
+    p_val
+  }
+}
+
+beta_hdi_fast <- function(a, b, mass = 0.95, grid_n = 250L) {
+  # Use a coarser quantile grid for speed while keeping HDI search behavior
+  probs <- seq(0, 1 - mass, length.out = grid_n)
+  lows <- qbeta(probs, shape1 = a, shape2 = b)
+  highs <- qbeta(probs + mass, shape1 = a, shape2 = b)
+  idx <- which.min(highs - lows)
+  c(low = lows[idx], high = highs[idx])
+}
+
+# -----------------------------------------------------------------------------
+# 2. Simulate one sequential coin-flip path under four stopping rules
+# -----------------------------------------------------------------------------
+simulate_one_sequence_fast <- function(theta_true = 0.65,
+                                       max_n = 1500,
+                                       null_theta = 0.50,
+                                       rope = c(0.45, 0.55),
+                                       bf_thresh = 3,
+                                       crit_width = 0.08,
+                                       prior_a = 1,
+                                       prior_b = 1,
+                                       p_fun = NULL,
+                                       hdi_grid_n = 250L) {
+  if (is.null(p_fun)) {
+    p_fun <- make_p_cache(null_theta = null_theta)
+  }
+  
+  flips <- rbinom(max_n, size = 1, prob = theta_true)
+  z_vec <- cumsum(flips)
+  n_vec <- seq_len(max_n)
+  prop_vec <- z_vec / n_vec
+  
+  log_thresh <- log(bf_thresh)
+  log_prior_beta <- lbeta(prior_a, prior_b)
+  log_null_t <- log(null_theta)
+  log_null_c <- log(1 - null_theta)
+  
+  stop_p_n <- max_n; stop_p_dec <- "undecided"; stop_p_prop <- prop_vec[max_n]
+  stop_bf_n <- max_n; stop_bf_dec <- "undecided"; stop_bf_prop <- prop_vec[max_n]
+  stop_rope_n <- max_n; stop_rope_dec <- "undecided"; stop_rope_prop <- prop_vec[max_n]
+  stop_prec_n <- max_n; stop_prec_dec <- "undecided"; stop_prec_prop <- prop_vec[max_n]
+  
+  found_p <- FALSE
+  found_bf <- FALSE
+  found_rope <- FALSE
+  found_prec <- FALSE
+  
+  for (n in n_vec) {
+    z <- z_vec[n]
+    prop <- prop_vec[n]
+    
+    # Rule 1: Exact binomial p-value with memoization
+    if (!found_p) {
+      if (p_fun(z, n) < 0.05) {
+        stop_p_n <- n
+        stop_p_dec <- "reject"
+        stop_p_prop <- prop
+        found_p <- TRUE
+      }
+    }
+    
+    # Rule 2: Bayes factor stopping rule
+    if (!found_bf) {
+      log_marg_alt <- lbeta(z + prior_a, (n - z) + prior_b) - log_prior_beta
+      log_marg_null <- z * log_null_t + (n - z) * log_null_c
+      log_bf <- log_marg_alt - log_marg_null
+      if (log_bf > log_thresh) {
+        stop_bf_n <- n
+        stop_bf_dec <- "reject"
+        stop_bf_prop <- prop
+        found_bf <- TRUE
+      } else if (log_bf < -log_thresh) {
+        stop_bf_n <- n
+        stop_bf_dec <- "accept"
+        stop_bf_prop <- prop
+        found_bf <- TRUE
+      }
+    }
+    
+    # Rule 3 & 4: HDI vs ROPE and precision stopping rule
+    if (!found_rope || !found_prec) {
+      a_post <- z + prior_a
+      b_post <- (n - z) + prior_b
+      
+      # Fast lower-bound width check to skip HDI grid search when far from threshold
+      if (!found_prec) {
+        approx_width <- qbeta(0.975, a_post, b_post) - qbeta(0.025, a_post, b_post)
+        need_hdi <- !found_rope || (approx_width <= crit_width * 1.15)
+      } else {
+        need_hdi <- !found_rope
+      }
+      
+      if (need_hdi) {
+        hdi <- beta_hdi_fast(a_post, b_post, mass = 0.95, grid_n = hdi_grid_n)
+        hdi_low <- hdi["low"]
+        hdi_high <- hdi["high"]
+        hdi_width <- hdi_high - hdi_low
+        
+        if (!found_rope) {
+          if (hdi_low >= rope[1] && hdi_high <= rope[2]) {
+            stop_rope_n <- n
+            stop_rope_dec <- "accept"
+            stop_rope_prop <- prop
+            found_rope <- TRUE
+          } else if (hdi_high <= rope[1] || hdi_low >= rope[2]) {
+            stop_rope_n <- n
+            stop_rope_dec <- "reject"
+            stop_rope_prop <- prop
+            found_rope <- TRUE
+          }
+        }
+        
+        if (!found_prec && hdi_width <= crit_width) {
+          stop_prec_n <- n
+          stop_prec_prop <- prop
+          if (hdi_low >= rope[1] && hdi_high <= rope[2]) {
+            stop_prec_dec <- "accept"
+          } else if (hdi_high <= rope[1] || hdi_low >= rope[2]) {
+            stop_prec_dec <- "reject"
+          } else {
+            stop_prec_dec <- "undecided"
+          }
+          found_prec <- TRUE
+        }
+      }
+    }
+    
+    if (found_p && found_bf && found_rope && found_prec) break
+  }
+  
+  data.frame(
+    rule = c("p_value", "bf", "hdi_rope", "precision"),
+    stop_n = c(stop_p_n, stop_bf_n, stop_rope_n, stop_prec_n),
+    decision = c(stop_p_dec, stop_bf_dec, stop_rope_dec, stop_prec_dec),
+    stop_prop = c(stop_p_prop, stop_bf_prop, stop_rope_prop, stop_prec_prop),
+    stringsAsFactors = FALSE
+  )
+}
+
+# -----------------------------------------------------------------------------
+# 3. Run repeated simulations (sequential or parallel)
+# -----------------------------------------------------------------------------
+simulate_figure_13_7_fast <- function(n_sim = 1000,
+                                      theta_true = 0.65,
+                                      max_n = 1500,
+                                      null_theta = 0.50,
+                                      rope = c(0.45, 0.55),
+                                      bf_thresh = 3,
+                                      crit_width = 0.08,
+                                      seed = 137,
+                                      use_parallel = TRUE,
+                                      n_cores = max(1L, detectCores() - 1L),
+                                      hdi_grid_n = 250L) {
+  run_chunk <- function(ids, chunk_seed) {
+    set.seed(chunk_seed)
+    p_fun <- make_p_cache(null_theta = null_theta)
+    out <- vector("list", length(ids))
+    for (k in seq_along(ids)) {
+      res <- simulate_one_sequence_fast(
+        theta_true = theta_true,
+        max_n = max_n,
+        null_theta = null_theta,
+        rope = rope,
+        bf_thresh = bf_thresh,
+        crit_width = crit_width,
+        p_fun = p_fun,
+        hdi_grid_n = hdi_grid_n
+      )
+      res$sim_id <- ids[k]
+      out[[k]] <- res
+    }
+    do.call(rbind, out)
+  }
+  
+  if (use_parallel && n_cores > 1L && n_sim >= n_cores) {
+    chunks <- split(seq_len(n_sim), cut(seq_len(n_sim), breaks = n_cores, labels = FALSE))
+    cl <- makeCluster(n_cores)
+    on.exit(stopCluster(cl), add = TRUE)
+    clusterSetRNGStream(cl, iseed = seed)
+    
+    clusterExport(
+      cl,
+      varlist = c(
+        "make_p_cache", "beta_hdi_fast", "simulate_one_sequence_fast",
+        "theta_true", "max_n", "null_theta", "rope", "bf_thresh",
+        "crit_width", "hdi_grid_n"
+      ),
+      envir = environment()
+    )
+    
+    res_list <- parLapply(cl, seq_along(chunks), function(idx) {
+      run_chunk(chunks[[idx]], chunk_seed = seed + idx)
+    })
+    do.call(rbind, res_list)
+  } else {
+    run_chunk(seq_len(n_sim), chunk_seed = seed)
+  }
+}
+
+# -----------------------------------------------------------------------------
+# 4. Plot Figure 13.7 in a dedicated graphics device
+# -----------------------------------------------------------------------------
+plot_figure_13_7 <- function(sim_df,
+                             theta_true = 0.65,
+                             max_n = 1500,
+                             window_title = "Figure 13.7 - Average Behavior (theta = 0.65)",
+                             width = 13,
+                             height = 10) {
+  rules <- c("p_value", "bf", "hdi_rope", "precision")
+  titles <- c(
+    "Stop at crit. p value",
+    "Stop at crit. Bayes factor",
+    "Stop at HDI in/out ROPE",
+    "Stop at crit. Precision"
+  )
+  n_sim <- length(unique(sim_df$sim_id))
+  n_grid <- unique(round(exp(seq(log(1), log(max_n), length.out = 200))))
+  n_grid <- sort(unique(c(1, n_grid, max_n)))
+  
+  if (.Platform$OS.type == "windows") {
+    windows(width = width, height = height, title = window_title)
+  } else {
+    dev.new(width = width, height = height)
+  }
+  
+  old_par <- par(
+    mfrow = c(4, 4),
+    mar = c(3.2, 3.8, 2.0, 0.8),
+    oma = c(1.5, 0, 2.8, 0)
+  )
+  on.exit(par(old_par), add = TRUE)
+  
+  # Row 1: Cumulative decision proportions over log(N)
+  for (j in seq_along(rules)) {
+    sub <- sim_df[sim_df$rule == rules[j], ]
+    prop_rej <- vapply(n_grid, function(k) mean(sub$decision == "reject" & sub$stop_n <= k), numeric(1))
+    prop_acc <- vapply(n_grid, function(k) mean(sub$decision == "accept" & sub$stop_n <= k), numeric(1))
+    prop_und <- 1 - prop_rej - prop_acc
+    
+    plot(n_grid, prop_und, type = "l", log = "x", ylim = c(0, 1), col = "gray60", lwd = 2,
+         xlab = "N", ylab = "Proportion", main = titles[j])
+    lines(n_grid, prop_acc, col = "#7BB6E3", lwd = 2)
+    lines(n_grid, prop_rej, col = "#1E78B4", lwd = 2)
+  }
+  
+  # Rows 2-4: Histograms of z/N at stopping for Reject, Accept, and Undecided
+  decisions <- c("reject", "accept", "undecided")
+  row_labels <- c("Reject Null", "Accept Null", "Undecided")
+  bar_cols <- c("#7BB6E3", "#7BB6E3", "gray70")
+  breaks <- seq(0, 1, length.out = 21)
+  
+  for (r in seq_along(decisions)) {
+    for (j in seq_along(rules)) {
+      sub <- sim_df[sim_df$rule == rules[j] & sim_df$decision == decisions[r], ]
+      vals <- sub$stop_prop
+      
+      if (length(vals) == 0) {
+        plot(0, 0, type = "n", xlim = c(0, 1), ylim = c(-1, 1),
+             xlab = "Sample z/N at Stop", ylab = "Frequency", main = row_labels[r])
+        abline(h = 0, col = "gray80")
+      } else {
+        hist(vals, breaks = breaks, col = bar_cols[r], border = "white",
+             xlim = c(0, 1), xlab = "Sample z/N at Stop", ylab = "Frequency",
+             main = row_labels[r])
+      }
+      
+      abline(v = theta_true, lty = 2, col = "black", lwd = 1.2)
+      # True theta (solid triangle) and mean z/N at stop (hollow triangle)
+      y_base <- par("usr")[3]
+      points(theta_true, y_base, pch = 17, cex = 1.1, col = "black", xpd = TRUE)
+      if (length(vals) > 0) {
+        points(mean(vals), y_base, pch = 2, cex = 1.1, col = "black", xpd = TRUE)
+      }
+    }
+  }
+  
+  mtext(sprintf("True theta = %.2f (n_sim = %d, max_N = %d)", theta_true, n_sim, max_n),
+        outer = TRUE, cex = 1.3, font = 2)
+}
+
+# -----------------------------------------------------------------------------
+# 5. Benchmark and run Figure 13.7
+# -----------------------------------------------------------------------------
+t_elapsed <- system.time({
+  sim_13_7 <- simulate_figure_13_7_fast(
+    n_sim = 1000,
+    theta_true = 0.65,
+    max_n = 1500,
+    null_theta = 0.50,
+    rope = c(0.45, 0.55),
+    bf_thresh = 3,
+    crit_width = 0.08,
+    seed = 137,
+    use_parallel = TRUE,
+    hdi_grid_n = 250L
+  )
+})
+print(t_elapsed)
+plot_figure_13_7(sim_13_7, theta_true = 0.65, max_n = 1500)
