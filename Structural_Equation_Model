@@ -3469,3 +3469,122 @@ par(mfrow = c(1, 1))
 
 #Part9 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
+
+
+#1. 반영모형과 형성모형
+
+
+library(lavaan)
+
+# Lower-triangular correlation matrix from the page
+lower <- "
+1.00
+.3607 1.00
+.2104 .2655 1.00
+.1002 .2845 .1763 1.00
+.1563 .1924 .1363 .3046 1.00
+.1583 .3246 .2264 .3056 .3447 1.00
+"
+
+var_names <- c("church", "member", "friends", "income", "occup", "educ")
+mydata <- getCov(lower, names = var_names)
+
+# Reflective measurement and structural model (SES -> SC)
+myreflective <- "
+  # Latent variables
+  SC  =~ church + member + friends
+  SES =~ income + occup + educ
+
+  # Structural path
+  SC ~ SES
+
+  # Residual correlations among indicators (matching the printed syntax)
+  church ~~ church
+  member ~~ member
+  friends ~~ friends
+  income ~~ income
+  occup ~~ occup
+  educ ~~ educ
+"
+
+# Fit with sample correlation matrix and N = 530
+obj.myreflective <- sem(
+  myreflective,
+  sample.cov = mydata,
+  sample.nobs = 530
+)
+
+summary(obj.myreflective, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+
+
+
+library(lavaan)
+
+# Lower-triangular correlation matrix (N = 530)
+lower <- "
+1.00
+.3607 1.00
+.2104 .2655 1.00
+.1002 .2845 .1763 1.00
+.1563 .1924 .1363 .3046 1.00
+.1583 .3246 .2264 .3056 .3447 1.00
+"
+
+var_names <- c("church", "member", "friends", "income", "occup", "educ")
+mydata <- getCov(lower, names = var_names)
+
+# Equivalent MIMIC model with defined formative weights
+mymimic_defined <- "
+  # Reflective latent variable
+  SC =~ church + member + friends
+
+  # Direct regression paths from formative indicators
+  SC ~ b1*income + b2*occup + b3*educ
+
+  # Covariances among exogenous indicators
+  income ~~ educ
+  occup  ~~ educ
+  income ~~ occup
+
+  # Defined parameters to recover textbook formative weights (scaled to income = 1)
+  w_income := 1
+  w_occup  := b2 / b1
+  w_educ   := b3 / b1
+
+  # Structural path equivalent to SC ~ SES
+  gamma_SES := b1
+"
+
+obj_mimic_defined <- sem(
+  mymimic_defined,
+  fixed.x = FALSE,
+  sample.cov = mydata,
+  sample.nobs = 530
+)
+
+summary(obj_mimic_defined, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+
+
+
+library(lavaan)
+
+# Standard lavaan MIMIC specification (causes predict the latent factor; indicators load on it)
+mimic_std <- "
+  SES =~ church + member + friends
+  SES ~ income + occup + educ
+"
+
+fit_mimic <- sem(
+  mimic_std,
+  sample.cov = mydata,
+  sample.nobs = 530
+)
+
+summary(fit_mimic, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+
+
+
+
+# 2. 부분최소자승-구조방정식모형(PLS-SEM)
+
+
